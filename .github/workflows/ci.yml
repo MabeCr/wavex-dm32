@@ -73,7 +73,16 @@ jobs:
           set -eu
           { echo "### Largest RAM symbols (data and bss)"; echo; echo '```'
             docker run --rm -v "$PWD:/w" -w /w "$IMAGE" sh -c 'csky-elf-nm -S --size-sort -t d build/wavex-dm32.elf | grep -i " [bBdD] " | tail -15 | tac'
-            echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Size of main, for comparison
+        if: github.ref != 'refs/heads/main'
+        run: |
+          set -eu
+          git fetch -q --depth 1 origin main
+          git worktree add -q ../main-tree FETCH_HEAD
+          docker run --rm -v "$PWD/../main-tree:/w" -w /w -e HOME=/tmp --user "$(id -u):$(id -g)" "$IMAGE" sh -c 'make TC=csky-elf- >/dev/null 2>&1; echo "main: $(csky-elf-size build/wavex-dm32.elf | tail -1)"' | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "this branch: $(docker run --rm -v "$PWD:/w" -w /w "$IMAGE" csky-elf-size build/wavex-dm32.elf | tail -1)" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Warnings
         run: |
