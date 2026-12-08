@@ -613,9 +613,11 @@ static void home_side_b(void)
 		text_fit(&f_small, 14, B_Y + 46, t, rv.rx ? C_TEXT : C_DIM, C_CARD, 206);
 	} else if (rv.mode == 5) {			// dPMR (receive only): the caller's ID from the header
 		text_fit(&f_small, 14, B_Y + 6, rv.rx ? "dPMR CALL" : "dPMR", rv.rx ? C_GREEN : C_DIM, C_CARD, 206);
-		if (dpmr.id) { p = put_s(t, "From "); put_u(p, dpmr.id, 1, ' '); } else put_s(t, rv.rx ? "Voice" : "Listening");
+		char dc[8], dn[16]; int ddb = dpmr.id && iddb_count() && iddb_find(dpmr.id, dc, dn);	// the ID database, as for the other digital modes
+		if (ddb) put_s(t, dc); else if (dpmr.id) { p = put_s(t, "From "); put_u(p, dpmr.id, 1, ' '); } else put_s(t, rv.rx ? "Voice" : "Listening");
 		text_fit(&f_med, 14, B_Y + 24, t, rv.rx ? C_CYAN : C_TEXT, C_CARD, 206);
-		text_fit(&f_small, 14, B_Y + 46, codec_ready() ? "Receive only" : "No voice codec installed", C_DIM, C_CARD, 206);
+		if (ddb && dn[0]) text_fit(&f_small, 14, B_Y + 46, dn, rv.rx ? C_TEXT : C_DIM, C_CARD, 206);
+		else text_fit(&f_small, 14, B_Y + 46, codec_ready() ? "Receive only" : "No voice codec installed", C_DIM, C_CARD, 206);
 	} else if (rv.mode == 3 || rv.mode == 4) {	// NXDN: the caller from the VCALL
 		p = put_s(t, rv.rx ? "NXDN CALL   RAN " : "NXDN   RAN "); put_u(p, nxdn.ran, 1, ' ');
 		text_fit(&f_small, 14, B_Y + 6, t, rv.rx ? C_GREEN : C_DIM, C_CARD, 206);

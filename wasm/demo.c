@@ -6,6 +6,7 @@
 #include "../src/dmr.h"
 #include "../src/p25.h"
 #include "../src/nxdn.h"
+#include "../src/dpmr.h"
 #include "../src/ysf.h"
 #include "../src/aprs.h"
 #include "../src/wxtext.h"
@@ -28,6 +29,7 @@ __attribute__((export_name("demo_p25"))) void demo_p25(int nac, int tg, unsigned
   if (active) { p25.lc_ok++; p25.ldus += 9; p25.frames += 18; p25.voice += 81; } }
 __attribute__((export_name("demo_nxdn"))) void demo_nxdn(int ran, int tg, unsigned src, int active)
 { nxdn.ran = (uint8_t)ran; nxdn.dst = (uint16_t)tg; nxdn.src = (uint16_t)src; nxdn.group = 1; nxdn.active = (uint8_t)active; nxdn.ids = (uint32_t)active; }
+__attribute__((export_name("demo_dpmr"))) void demo_dpmr(unsigned id, int active) { dpmr.id = id; dpmr.active = (uint8_t)active; }
 __attribute__((export_name("demo_p25site"))) void demo_p25site(int sysid, int site) { p25t.seen = 1; p25t.sysid = (uint16_t)sysid; p25t.site = (uint8_t)site; p25t.rfss = 1; p25t.wacn = 0xBEE00; }
 __attribute__((export_name("demo_aprs"))) void demo_aprs(int lat, int lon, int h, int m)
 { if (nstations >= NSTATIONS) return; station_t *s = &stations[nstations++]; memset(s, 0, sizeof *s);

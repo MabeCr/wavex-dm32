@@ -3,5 +3,8 @@
  "p25 known id without name": "508ed0819ca2eede",
  "p25 unknown id": "799db829a71b5c3e",
  "nxdn known id with name": "bd9daf4b05964409",
- "nxdn unknown id": "8fb0f2a9ffe50072"
+ "nxdn unknown id": "8fb0f2a9ffe50072",
+ "dpmr known id with name": "0edb42ec077c13e9",
+ "dpmr known id without name": "a93dec1f1e310966",
+ "dpmr unknown id": "9b7cb0d1d7a3991c"
 }
