@@ -5,6 +5,7 @@
 #include "fmath.h"
 #include "flash.h"
 #include "mini.h"
+#include "satset.h"
 
 #define NBUILT 8
 static const satdef_t builtin[NBUILT] = {
@@ -46,6 +47,7 @@ void sats_init(void)
 			memcpy(notes[nsats], r + 166, 10); notes[nsats][10] = 0;
 			satdef_t *d = &satdefs[nsats];
 			d->name = names[nsats]; d->note = notes[nsats]; d->l1 = d->l2 = 0;
+			d->norad = satset_norad(l1);
 			d->down = (uint32_t)(r[156] | r[157] << 8 | r[158] << 16) | (uint32_t)r[159] << 24;
 			d->up = (uint32_t)(r[160] | r[161] << 8 | r[162] << 16) | (uint32_t)r[163] << 24;
 			d->tone = (uint16_t)(r[164] | r[165] << 8);
@@ -54,9 +56,46 @@ void sats_init(void)
 		}
 		web = nsats > 0;
 	}
-	if (!nsats) for (int i = 0; i < NBUILT; i++) { satdefs[i] = builtin[i]; sgp4_init(&sats[i], builtin[i].l1, builtin[i].l2); nsats++; }
+	if (!nsats) for (int i = 0; i < NBUILT; i++) { satdefs[i] = builtin[i]; satdefs[i].norad = satset_norad(builtin[i].l1); sgp4_init(&sats[i], builtin[i].l1, builtin[i].l2); nsats++; }
 	sats_reset();
 }
+
+// ---- the radio's own list: the sector read into the shared 4 KB buffer (the website's list as it is, else the built-in ones), changed, written back ----
+extern uint8_t port_sect[4096];
+static int store_load(uint8_t *sec)
+{
+	if (web && flash_read(FLASH_TLE, sec, 4096) && satset_count(sec) > 0) return 1;
+	satset_blank(sec);
+	for (int i = 0; i < NBUILT; i++) {
+		uint8_t r[SATSET_REC];
+		satset_rec(r, builtin[i].name, builtin[i].l1, builtin[i].l2, builtin[i].down, builtin[i].up, builtin[i].tone, builtin[i].note);
+		satset_put(sec, r);
+	}
+	return 1;
+}
+static int store_save(uint8_t *sec)
+{
+	static uint8_t back[16];
+	int ok = flash_save(FLASH_TLE, sec, 4096) && flash_read(FLASH_TLE, back, sizeof back) && !memcmp(back, sec, sizeof back);
+	sats_init();
+	return ok;
+}
+int sats_put(const char *name, const char *l1, const char *l2, uint32_t down, uint32_t up, uint16_t tone, const char *note)
+{
+	sat_t t; uint8_t r[SATSET_REC];
+	if (satset_check(l1, l2) || !sgp4_init(&t, l1, l2)) return 0;
+	store_load(port_sect);
+	satset_rec(r, name, l1, l2, down, up, tone, note);
+	return satset_put(port_sect, r) && store_save(port_sect);
+}
+int sats_delete(int i)
+{
+	if (i < 0 || i >= nsats) return 0;
+	store_load(port_sect);
+	int at = satset_find(port_sect, satdefs[i].norad, satdefs[i].name);
+	return at >= 0 && satset_del(port_sect, at) && store_save(port_sect);
+}
+double sats_age_days(int i, double jd_now) { return i >= 0 && i < nsats ? jd_now - sats[i].epoch_jd : 0; }
 
 // Next passes, a little at a time (satpass.c): each satellite keeps SAT_NP of them, the one being looked at (sats_focus) first.
 pass_t plist[MAXSATS][SAT_NP];

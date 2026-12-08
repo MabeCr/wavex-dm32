@@ -237,9 +237,6 @@ static void alert_tests(void)
 {
 	satalert_t a; satalert_init(&a);
 	const uint32_t SO = 27607, ISS = 25544, AOS = 1000000;
-	CHECK(satalert_norad("1 27607U 02058C   26001.5  .0000") == 27607);	// the number out of an element line
-	CHECK(satalert_norad("1  7530U 74089B   26001.5") == 7530);
-	CHECK(satalert_norad("2 27607") == 0 && satalert_norad("1 2x607U") == 0 && satalert_norad(0) == 0);
 	CHECK(!satalert_due(&a, AOS - 100, 300, SO, AOS));			// nothing marked: no alert
 	CHECK(satalert_toggle(&a, SO, AOS) && satalert_marked(&a, SO, AOS));	// a marked pass
 	CHECK(satalert_marked(&a, SO, AOS + 599) && !satalert_marked(&a, SO, AOS + 601) && !satalert_marked(&a, ISS, AOS));	// the same pass, moved by a new element set

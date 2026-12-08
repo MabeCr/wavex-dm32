@@ -96,6 +96,22 @@ const uint8_t *aprs_sent(int *n);
 __attribute__((export_name("air_hz"))) unsigned web_air_hz(void) { return (unsigned)sim_tx_hz; }	// the frequency the transmitter was last keyed on
 __attribute__((export_name("aprs_len"))) int web_aprs_len(void) { int n; aprs_sent(&n); return n; }	// the last APRS frame sent, byte by byte
 __attribute__((export_name("aprs_byte"))) int web_aprs_byte(int i) { int n; return aprs_sent(&n)[i]; }
+// the satellites the radio keeps, for the tests: strings go in through tlebuf as "name|line 1|line 2|note"
+static char tlebuf[256];
+__attribute__((export_name("tlebuf"))) char *web_tlebuf(void) { return tlebuf; }
+int sats_put(const char *, const char *, const char *, uint32_t, uint32_t, uint16_t, const char *);
+int sats_delete(int);
+double sats_age_days(int, double);
+__attribute__((export_name("sat_put"))) int web_sat_put(unsigned down, unsigned up, int tone)
+{
+	char *s = tlebuf, *f[4]; int n = 0; f[n++] = s;
+	for (; *s && n < 4; s++) if (*s == '|') { *s = 0; f[n++] = s + 1; }
+	return n == 4 && sats_put(f[0], f[1], f[2], down, up, (uint16_t)tone, f[3]);
+}
+__attribute__((export_name("sat_down"))) unsigned web_sat_down(int i) { return satdefs[i].down; }
+__attribute__((export_name("sats_from_web"))) int web_sats_from_web(void) { return sats_from_web(); }
+__attribute__((export_name("sat_del"))) int web_sat_del(int i) { return sats_delete(i); }
+__attribute__((export_name("sat_age"))) double web_sat_age(int i, double jd) { return sats_age_days(i, jd); }
 __attribute__((export_name("alarms"))) int web_alarms(void) { return ui_alarm_count(); }
 __attribute__((export_name("sat_n"))) int web_sat_n(void) { return nsats; }
 // field: 0 rise (Julian date), 1 set, 2 peak elevation, 3 state of the first pass

@@ -1852,6 +1852,14 @@ static char *put_local(char *p, double jd)	// a time as local h:mm
 	*p = 0;
 	return p;
 }
+#define STALE_DAYS 14.0		// older than this the passes may be off by minutes: the app says so when it opens
+static int sat_del = -1;			// the satellite P1 asked to remove (a second P1 does it)
+static void sat_stale_note(void)		// opening the app: say so when the oldest element set is past two weeks
+{
+	if (!sat_ready()) return;
+	double worst = 0; for (int i = 0; i < NSATS; i++) { double a = sats_age_days(i, jd_now()); if (a > worst) worst = a; }
+	if (worst >= STALE_DAYS) { char t[32], *p = put_s(t, "Elements "); p = put_u(p, (uint32_t)worst, 1, ' '); put_s(p, " days old"); toast(t); }
+}
 static void sat_row(int i, char *a, char *b)
 {
 	strcpy(a, satdefs[i].name);
@@ -1970,15 +1978,18 @@ static void sat_page_track(const look_t *L)
 		gfx_text(&f_small, 16, 182, t, C_CYAN, C_CARD);
 	}
 	if (sat_tuned && sat_arm.arm_tone) {			// a repeater that sleeps: its arming
-		if (sat_arm.state == SATARM_SENDING) gfx_text(&f_small, 16, 206, "Arming: carrier on", C_RED, C_CARD);
-		else if (sat_arm.state == SATARM_ARMED) { satarm_out_t o = satarm_poll(&sat_arm, sat_ms); p = put_s(t, "Armed, "); p = put_u(p, o.armed_left_s / 60, 1, ' '); *p++ = ':'; p = put_u(p, o.armed_left_s % 60, 2, '0'); put_s(p, " left"); gfx_text(&f_small, 16, 206, t, C_GREEN, C_CARD); }
-		else gfx_text(&f_small, 16, 206, sat_arm.expired ? "Awake time over: 5 arms" : "5: arm the repeater", C_ORANGE, C_CARD);
-	} else gfx_text(&f_small, 16, 206, d->note, C_DIM, C_CARD);
+		if (sat_arm.state == SATARM_SENDING) gfx_text(&f_small, 16, 202, "Arming: carrier on", C_RED, C_CARD);
+		else if (sat_arm.state == SATARM_ARMED) { satarm_out_t o = satarm_poll(&sat_arm, sat_ms); p = put_s(t, "Armed, "); p = put_u(p, o.armed_left_s / 60, 1, ' '); *p++ = ':'; p = put_u(p, o.armed_left_s % 60, 2, '0'); put_s(p, " left"); gfx_text(&f_small, 16, 202, t, C_GREEN, C_CARD); }
+		else gfx_text(&f_small, 16, 202, sat_arm.expired ? "Awake time over: 5 arms" : "5: arm the repeater", C_ORANGE, C_CARD);
+	} else gfx_text(&f_small, 16, 202, d->note, C_DIM, C_CARD);
 	{ uint32_t behind = rv.hz > dn ? rv.hz - dn : dn - rv.hz;
-		if (!sat_tuned) gfx_text(&f_small, 16, 228, "OK: tune the radio", C_ORANGE, C_CARD);
-		else if (rv.tx) gfx_text(&f_small, 16, 228, "Transmitting", C_RED, C_CARD);
-		else if (behind >= SATF_WARN_HZ) { p = put_s(t, "Following: "); p = put_fix(p, behind / 100, 1); put_s(p, " kHz behind"); gfx_text(&f_small, 16, 228, t, C_ORANGE, C_CARD); }
-		else gfx_text(&f_small, 16, 228, "Following the Doppler", C_GREEN, C_CARD); }
+		if (!sat_tuned) gfx_text(&f_small, 16, 222, "OK: tune the radio", C_ORANGE, C_CARD);
+		else if (rv.tx) gfx_text(&f_small, 16, 222, "Transmitting", C_RED, C_CARD);
+		else if (behind >= SATF_WARN_HZ) { p = put_s(t, "Following: "); p = put_fix(p, behind / 100, 1); put_s(p, " kHz behind"); gfx_text(&f_small, 16, 222, t, C_ORANGE, C_CARD); }
+		else gfx_text(&f_small, 16, 222, "Following the Doppler", C_GREEN, C_CARD); }
+	{ double age = sats_age_days(sat_view, jd_now()); if (age < 0) age = 0;	// how old the orbit data is: passes drift with it
+		p = put_s(t, "Elements "); p = put_u(p, (uint32_t)age, 1, ' '); put_s(p, (uint32_t)age == 1 ? " day old" : " days old");
+		gfx_text(&f_tiny, 16, 242, t, age >= STALE_DAYS ? C_ORANGE : C_DIM, C_CARD); }
 }
 
 // -- the sky plot --
@@ -2106,7 +2117,7 @@ static void sat_page_chart(void)
 
 static satalert_t sat_al;			// the passes marked, and the satellites marked for every pass (kept in saved.x[140..179])
 #define AL_X 140
-static uint32_t sat_norad(int i) { return satalert_norad(satdefs[i].l1); }
+static uint32_t sat_norad(int i) { return satdefs[i].norad; }
 static uint32_t pass_aos(const pass_t *ps) { return (uint32_t)((ps->rise_jd - 2440587.5) * 86400.0 + 0.5); }
 static void sat_al_load(void) { satalert_init(&sat_al); satalert_load(&sat_al, &saved.x[AL_X]); }
 static void sat_al_store(void) { satalert_save(&sat_al, &saved.x[AL_X]); settings_dirty(); }
@@ -2259,7 +2270,7 @@ static void sats_draw(void)
 {
 	if (sat_set) { satset_draw(); return; }
 	if (sat_view >= 0) { sat_detail(1); return; }
-	list_draw("Satellites", "OK: details   *: place   #: time");
+	list_draw("Satellites", "*: place   #: time   P1: remove");
 }
 
 // ---- contacts: your DMR ID, then the talkgroups (OK calls one on the VFO in DMR) ----
@@ -2453,12 +2464,13 @@ static void open_app(int id)
 	if (id == A_APRS) aprs_open();
 	if (id == A_PAGER) pager_open();
 	if (id == A_CONTACTS) { id_edit = 0; list_set(NTGS + C_IDS, 0, contact_row); }
-	if (id == A_SAT) { sat_view = -1; sat_set = 0; sats_focus(-1); list_set(NSATS, 0, sat_row); lst_small = 1; }
+	if (id == A_SAT) { sat_view = -1; sat_set = 0; sat_del = -1; sats_focus(-1); list_set(NSATS, 0, sat_row); lst_small = 1; }
 	if (id == A_RECENT) { list_set(recent_n, 0, recent_row); lst_small = 1; }
 	if (id == A_FIND) find_open();
 	if (id == A_VOR) { an_clear(); radio_decoders(DEC_SIG); }
 	if (id == A_FCOUNT) { fc_last = 0; fc_same = 0; rf_counter(1); }
 	app_draw();
+	if (id == A_SAT) sat_stale_note();
 }
 
 static void scope_off_for_tx(void) { if (screen == S_APP && (app_id == A_SCOPE || (app_id == A_HUNT && !hunt_mode))) { scope_stop(); screen = S_HOME; home_draw(); } }
@@ -2869,6 +2881,15 @@ static void app_key(int k)
 			else if (pg >= 0) { sat_page = pg; sat_detail(1); }
 			return;
 		}
+		if (k == K_P1) {	// remove: asked twice, so a slip of the thumb keeps the satellite
+			if (!NSATS) return;
+			if (sat_del != lst_i) { sat_del = lst_i; char t[32], *p = put_s(t, "P1 again: remove "); strncpy(p, satdefs[lst_i].name, 12); p[12] = 0; toast(t); return; }
+			sat_del = -1;
+			if (sat_trk >= 0) { sat_trk = -1; sat_f.on = 0; radio_sat_tx_tone(-1); }	// the numbering changes: let go of the radio
+			toast(sats_delete(lst_i) ? "Satellite removed" : "Could not save");
+			sats_reset(); list_set(NSATS, lst_i < NSATS ? lst_i : 0, sat_row); lst_small = 1; sats_draw(); return;
+		}
+		sat_del = -1;
 		if (k == K_OK) { sat_view = lst_i; sat_page = 0; sats_focus(sat_view); sats_draw(); return; }
 		list_key(k);
 		break;

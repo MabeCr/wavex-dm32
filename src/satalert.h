@@ -27,8 +27,6 @@ int satalert_toggle_always(satalert_t *a, uint32_t norad);		// 1 when on now; 0 
 // risen, marked (the satellite or the pass) and not alerted on already. True once per pass: it records the alert and takes a
 // single mark off. lead_s 0: alerts are off
 int satalert_due(satalert_t *a, double now, uint32_t lead_s, uint32_t norad, uint32_t aos);
-// the NORAD number out of the first line of an element set (0 when it is not one)
-uint32_t satalert_norad(const char *line1);
 // the always-list as bytes for the settings (4 bytes each, little-endian) and back
 void satalert_save(const satalert_t *a, uint8_t *out);
 void satalert_load(satalert_t *a, const uint8_t *in);

@@ -47,13 +47,6 @@ int satalert_due(satalert_t *a, double now, uint32_t lead_s, uint32_t norad, uin
 	if (at >= 0) a->marks[at].norad = 0;
 	return 1;
 }
-uint32_t satalert_norad(const char *l)
-{
-	if (!l || l[0] != '1' || l[1] != ' ') return 0;
-	uint32_t v = 0;
-	for (int i = 2; i < 7; i++) { if (l[i] == ' ' && !v) continue; if (l[i] < '0' || l[i] > '9') return 0; v = v * 10 + (uint32_t)(l[i] - '0'); }
-	return v;
-}
 void satalert_save(const satalert_t *a, uint8_t *o) { for (unsigned i = 0; i < SATALERT_ALWAYS; i++) for (int b = 0; b < 4; b++) o[i * 4 + b] = (uint8_t)(a->always[i] >> (8 * b)); }
 void satalert_load(satalert_t *a, const uint8_t *in)
 {

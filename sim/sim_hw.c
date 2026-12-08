@@ -41,6 +41,7 @@ const char *bcast_call(void) { return "WXFM"; }
 int bcast_rds(const char **ps, const char **rt) { *ps = "WXFM"; *rt = "Demo station"; return 0; }
 int bcast_status(uint32_t *khz, int *rssi, int *stereo, int *done) { *rssi = 42; *stereo = 1; *done = 0; return 1; }
 uint32_t flash_id(void) { return 0xEF4018; }
+static unsigned char sim_tle[4096]; static int sim_tle_on;
 // the user's own backup stands in for the data flash (its codeplug)
 int flash_read(uint32_t addr, void *buf, uint32_t len)
 {
@@ -48,6 +49,7 @@ int flash_read(uint32_t addr, void *buf, uint32_t len)
 #ifdef WASM
 	{ int demo_flash(uint32_t, void *, uint32_t); if (demo_flash(addr, buf, len)) return 1; }
 #endif
+	if (sim_tle_on && addr >= 0xFB0000u && addr + len <= 0xFB1000u) { memcpy(buf, sim_tle + (addr - 0xFB0000u), len); return 1; }	// the satellite list written on the radio
 	{ int sim_ch_hit(uint32_t, uint32_t); extern unsigned char *sim_ch_mem(void); if (sim_ch_hit(addr, len)) { memcpy(buf, sim_ch_mem() + (addr - 0xF80000u), len); return 1; } }
 	if (n < 0) { n = 0; extern void *sim_load(const char *, long *); img = sim_load(
 #ifndef WASM
@@ -94,7 +96,7 @@ void c7_tone_freq(uint32_t hz) {}
 static unsigned char sim_ch[0x30000]; static int sim_ch_init;
 unsigned char *sim_ch_mem(void) { return sim_ch; }
 int sim_ch_hit(uint32_t a, uint32_t n) { if (!sim_ch_init) { memset(sim_ch, 0xFF, sizeof sim_ch); sim_ch_init = 1; } return a >= 0xF80000u && a + n <= 0xFB0000u; }
-int flash_save(uint32_t a, const void *b, uint32_t n) { if (sim_ch_hit(a, n)) memcpy(sim_ch + (a - 0xF80000u), b, n); return 1; }
+int flash_save(uint32_t a, const void *b, uint32_t n) { if (a == 0xFB0000u && n <= 4096) { memset(sim_tle, 0xFF, sizeof sim_tle); memcpy(sim_tle, b, n); sim_tle_on = 1; return 1; } if (sim_ch_hit(a, n)) memcpy(sim_ch + (a - 0xF80000u), b, n); return 1; }
 void rf_decode(int on) {}
 void c7_fm_rx(int w) {}
 void c7_play(int on) {}
