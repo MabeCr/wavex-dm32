@@ -562,6 +562,21 @@ static int text_fit(const font_t *f, int x, int y, const char *s, color_t fg, co
 	return gfx_text(f, x, y, t, fg, bg);
 }
 
+// P25 and NXDN callers: the callsign (and name) from the DMR ID database when it has the ID, in place of the bare ID.
+// The callsign goes in front of the destination ("W1ABC > TG 91") while it fits; the name takes the line below.
+static void dest_line(char *t, int has, const char *call, const char *dest)
+{
+	char *p = t;
+	if (has && call[0]) { p = put_s(p, call); p = put_s(p, " > "); }
+	put_s(p, dest);
+	if (p != t && 14 + gfx_text_w(&f_med, t) > 206) strcpy(t, dest);
+}
+static void who_line(char *t, int has, const char *name, uint32_t id)
+{
+	char *p = t;
+	if (has && name[0]) put_s(p, name); else { p = put_s(p, has ? "ID " : "From "); put_u(p, id, 1, ' '); }
+}
+
 static void home_side_b(void)
 {
 	char t[32], *p;
@@ -572,12 +587,12 @@ static void home_side_b(void)
 		for (int i = 8; i >= 0; i -= 4) *p++ = hx[(p25.nac >> i) & 15];
 		*p = 0;
 		text_fit(&f_small, 14, B_Y + 6, t, rv.rx ? C_GREEN : C_DIM, C_CARD, 206);
+		char pc[8], pn[16]; int pdb = p25.lc_ok && p25.src && iddb_count() && iddb_find(p25.src, pc, pn);
 		if (!p25.lc_ok) put_s(t, rv.rx ? "Voice" : "Listening");
-		else if (p25.group) { p = put_s(t, "TG "); put_u(p, p25.tg, 1, ' '); }
-		else { p = put_s(t, "Private "); put_u(p, p25.dst, 1, ' '); }
+		else { char d[24]; p = d; if (p25.group) { p = put_s(p, "TG "); put_u(p, p25.tg, 1, ' '); } else { p = put_s(p, "Private "); put_u(p, p25.dst, 1, ' '); } dest_line(t, pdb, pc, d); }
 		text_fit(&f_med, 14, B_Y + 24, t, rv.rx ? C_CYAN : C_TEXT, C_CARD, 206);
 		if (p25.es_ok && p25.alg != 0x80) { p = put_s(t, "Encrypted, algorithm "); *p++ = hx[p25.alg >> 4]; *p++ = hx[p25.alg & 15]; *p = 0; }
-		else if (p25.lc_ok && p25.src) { p = put_s(t, "From "); put_u(p, p25.src, 1, ' '); }
+		else if (p25.lc_ok && p25.src) who_line(t, pdb, pn, p25.src);
 		else put_s(t, "P25 app: calls and details");
 		text_fit(&f_small, 14, B_Y + 46, t, p25.es_ok && p25.alg != 0x80 ? C_ORANGE : rv.rx ? C_TEXT : C_DIM, C_CARD, 206);
 	} else if (rv.mode == 6) {			// YSF: callsigns from the header / DN data channel
@@ -604,10 +619,11 @@ static void home_side_b(void)
 	} else if (rv.mode == 3 || rv.mode == 4) {	// NXDN: the caller from the VCALL
 		p = put_s(t, rv.rx ? "NXDN CALL   RAN " : "NXDN   RAN "); put_u(p, nxdn.ran, 1, ' ');
 		text_fit(&f_small, 14, B_Y + 6, t, rv.rx ? C_GREEN : C_DIM, C_CARD, 206);
-		if (nxdn.ids) { p = put_s(t, nxdn.group ? "TG " : "To "); put_u(p, nxdn.dst, 1, ' '); }
+		char nc[8], nn[16]; int ndb = nxdn.ids && nxdn.src && iddb_count() && iddb_find(nxdn.src, nc, nn);
+		if (nxdn.ids) { char d[24]; p = put_s(d, nxdn.group ? "TG " : "To "); put_u(p, nxdn.dst, 1, ' '); dest_line(t, ndb, nc, d); }
 		else put_s(t, rv.rx ? "Voice" : "Listening");
 		text_fit(&f_med, 14, B_Y + 24, t, rv.rx ? C_CYAN : C_TEXT, C_CARD, 206);
-		if (nxdn.ids) { p = put_s(t, "From "); put_u(p, nxdn.src, 1, ' '); }
+		if (nxdn.ids) who_line(t, ndb, nn, nxdn.src);
 		else if (!codec_ready()) put_s(t, "No voice codec installed");
 		else { p = put_s(t, "My NXDN ID "); put_u(p, saved.nxdn_id ? saved.nxdn_id : 1, 1, ' '); }
 		text_fit(&f_small, 14, B_Y + 46, t, rv.rx ? C_TEXT : C_DIM, C_CARD, 206);
@@ -868,7 +884,7 @@ static void p25_draw(int full)
 		*p = 0;
 		gfx_text(&f_small, 14, 96, t, C_CYAN, C_CARD);
 		if (p25.es_ok && p25.alg != 0x80) { p = put_s(t, "Encrypted (alg "); *p++ = hx[p25.alg >> 4]; *p++ = hx[p25.alg & 15]; put_s(p, ")"); }
-		else if (p25.lc_ok && p25.src) { p = put_s(t, "From "); put_u(p, p25.src, 1, ' '); }
+		else if (p25.lc_ok && p25.src) { char c[8], n[16]; int db = iddb_count() && iddb_find(p25.src, c, n); if (db) { p = put_s(t, c); if (n[0]) { p = put_s(p, " "); p = put_s(p, n); } } else { p = put_s(t, "From "); put_u(p, p25.src, 1, ' '); } }
 		else put_s(t, p25.ldus ? "Clear voice" : "No P25 heard yet");
 		gfx_text(&f_small, 14, 116, t, p25.es_ok && p25.alg != 0x80 ? C_ORANGE : C_TEXT, C_CARD);
 	}

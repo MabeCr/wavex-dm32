@@ -9,6 +9,8 @@
 #include "../src/gps.h"
 #include "../src/radio.h"
 #include "../src/settings.h"
+#include "../src/p25.h"
+#include "../src/nxdn.h"
 void gps_power(int on) { (void)on; }
 void gps_poll(void) {}
 
@@ -70,6 +72,13 @@ int main(int argc, char **argv)
 				continue;
 			}
 			if (!strncmp(t, "rx:", 3)) { rv.rx = 1; rv.level = (uint8_t)atoi(t + 3); ui_redraw(); continue; }
+			if (!strncmp(t, "p25call:", 8) || !strncmp(t, "nxdncall:", 9)) {	// a P25 / NXDN call from this ID, group 91
+				extern p25_state_t p25; extern nxdn_state_t nxdn; int px = t[0] == 'p'; uint32_t id = (uint32_t)atoi(strchr(t, ':') + 1);
+				rv.mode = px ? 2 : 3; rv.rx = 1; rv.level = 60;
+				if (px) { p25.lc_ok = 1; p25.group = 1; p25.tg = 91; p25.src = id; p25.nac = 0x293; p25.ldus = 5; }
+				else { nxdn.ids = 1; nxdn.group = 1; nxdn.dst = 91; nxdn.src = (uint16_t)id; nxdn.ran = 1; }
+				ui_redraw(); continue;
+			}
 			int k = key_of(t);
 			if (k) ui_key(k);
 		}
