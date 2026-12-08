@@ -221,9 +221,10 @@ If all your elements are fresh, you will not see the orange. You can see it by s
 
 **This is the least certain feature:** we do not know yet if the microphone hears enough. Please take notes.
 
-**Get the sound:** on your phone or computer open **https://mabecr.github.io/sat-tle-tools/** (Chrome or Edge). Choose a few satellites (try 2 or 3 to start). Use **Or send by sound**: **Play to the radio**, or **Download the audio (WAV)** to play from any player. Each satellite is sent twice; it takes about 90 seconds for 32.
+**Get the sound:** on your phone or computer open **https://mabecr.github.io/sat-tle-tools/** (Chrome or Edge). Use **Or send by sound**: **Play to the radio**, or **Download the audio (WAV)** to play from any player. Each satellite is sent twice; it takes about 90 seconds for 32.
 
-> The page was made for another firmware, but the sound is the same. If the page asks which firmware you use, choose the one for this radio if it is there, otherwise leave it at its default. Note what you chose.
+> Under **Radio firmware** (just above the Play button) choose **WaveX DM-32**. It limits the sound to 10 satellites (what this radio holds) and sends the names the radio uses. Choose the satellites in step 2 first: start with 2 or 3, including **ISS**, **SO-50** or another one the radio already has, so you can see an update, and a new one such as a satellite the radio does not have.
+> If the page has no **Radio firmware** choice, it is the old version: choose 10 or fewer satellites yourself, and write that down.
 
 | # | Steps | Expect | Result |
 |---|---|---|---|
