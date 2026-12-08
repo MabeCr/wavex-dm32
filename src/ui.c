@@ -2176,6 +2176,7 @@ static void sat_detail(int full)
 }
 // ---- Place and time: typed in for when the GPS has not given them (a GPS fix or time always wins) ----
 static void sats_draw(void);
+static void rx_stop(void);
 static int sat_set;			// 0 none, 1 the place, 2 the time
 static int ps_mode, ps_field;		// place: 0 grid square, 1 latitude and longitude; which of the two numbers
 static char ps_grid[8], ps_num[2][14]; static int ps_glen, ps_nlen[2];
@@ -2266,11 +2267,74 @@ static void satset_key(int k)
 	}
 	satset_draw();
 }
+// ---- Receive sound (0 in the list): element sets played at the microphone by a phone (satsound.h) ----
+static int sat_rx;			// listening
+static void rx_draw(int full)
+{
+	char t[40], *p; sats_rxs_t s; sats_rx_get(&s);
+	if (full) {
+		app_title("Receive sound");
+		gfx_round(CARD_X, 54, CARD_W, 200, 14, C_CARD, C_BG);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 270, "OK or Back: finish and save", C_DIM, C_BG);
+	}
+	gfx_fill(10, 60, 200, 190, C_CARD);
+	if (!radio_sound_ok()) {
+		gfx_text_c(&f_small, SAFE_W / 2, 96, "Needs an FM channel", C_ORANGE, C_CARD);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 126, "The microphone is not heard on", C_DIM, C_CARD);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 142, "DMR, P25 or NXDN channels", C_DIM, C_CARD);
+		return;
+	}
+	if (!s.count) {
+		gfx_text_c(&f_small, SAFE_W / 2, 70, "Play the satellite sound", C_TEXT, C_CARD);
+		gfx_text_c(&f_small, SAFE_W / 2, 92, "at the microphone", C_TEXT, C_CARD);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 120, "Keep the phone close, volume up", C_DIM, C_CARD);
+	} else {
+		p = put_s(t, "Heard "); p = put_u(p, s.heard, 1, ' '); p = put_s(p, " of "); put_u(p, s.count, 1, ' ');
+		gfx_text_c(&f_med, SAFE_W / 2, 66, t, s.heard == s.count ? C_GREEN : C_TEXT, C_CARD);
+		p = put_s(t, "New "); p = put_u(p, s.added, 1, ' '); p = put_s(p, "   Updated "); p = put_u(p, s.updated, 1, ' '); p = put_s(p, "   Kept "); put_u(p, s.kept, 1, ' ');
+		gfx_text_c(&f_tiny, SAFE_W / 2, 100, t, C_TEXT, C_CARD);
+		if (s.full) { p = put_u(t, s.full, 1, ' '); put_s(p, " not stored: the list is full"); gfx_text_c(&f_tiny, SAFE_W / 2, 120, t, C_ORANGE, C_CARD); }
+		if (s.refused || s.bad) { p = put_u(t, (uint32_t)s.refused + s.bad, 1, ' '); put_s(p, " frames refused"); gfx_text_c(&f_tiny, SAFE_W / 2, 138, t, C_DIM, C_CARD); }
+		if (s.heard == s.count) gfx_text_c(&f_small, SAFE_W / 2, 180, "OK to save", C_GREEN, C_CARD);
+	}
+	{ unsigned lv = radio_sound_level(), bits = 0; while (lv) { bits++; lv >>= 1; }	// the sound the microphone hears: a bar by octaves
+		gfx_fill(16, 222, 188, 10, C_BG);
+		if (bits) gfx_fill(16, 222, (int)(bits > 15 ? 15 : bits) * 188 / 15, 10, bits >= 6 ? C_GREEN : C_ORANGE); }
+	gfx_text_c(&f_tiny, SAFE_W / 2, 236, "microphone level", C_DIM, C_CARD);
+}
+static void rx_start(void)
+{
+	sat_rx = 1;
+	sats_rx_begin();
+	radio_sound(radio_sound_ok());
+	rx_draw(1);
+}
+static void rx_stop(void)
+{
+	if (!sat_rx) return;
+	sat_rx = 0;
+	radio_sound(0);
+	int n = sats_rx_end();
+	if (n < 0) toast("Could not save");
+	else if (n == 0) toast("No new satellites");
+	else { char t[32], *p = put_u(t, (uint32_t)n, 1, ' '); put_s(p, n == 1 ? " satellite saved" : " satellites saved"); toast(t); }
+	sat_del = -1; sats_reset();
+	list_set(NSATS, 0, sat_row); lst_small = 1;
+	sats_draw();
+}
+static void rx_tick(uint32_t ms)
+{
+	static uint32_t acc;
+	if (!sat_rx) return;
+	if (!(screen == S_APP && app_id == A_SAT)) { rx_stop(); return; }	// the screen was left some other way
+	if ((acc += ms) >= 120) { acc = 0; rx_draw(0); }
+}
 static void sats_draw(void)
 {
+	if (sat_rx) { rx_draw(1); return; }
 	if (sat_set) { satset_draw(); return; }
 	if (sat_view >= 0) { sat_detail(1); return; }
-	list_draw("Satellites", "*: place   #: time   P1: remove");
+	list_draw("Satellites", "0: sound  *: place  #: time  P1: del");
 }
 
 // ---- contacts: your DMR ID, then the talkgroups (OK calls one on the VFO in DMR) ----
@@ -2522,6 +2586,7 @@ static void app_key(int k)
 	if (k == K_BACK && app_id == A_CHANNELS && ch_edit) { int n = (int)strlen(ch_name); if (n) ch_name[n - 1] = 0; else ch_edit = 0; ch_tap = -1; channels_draw(); return; }
 	if (k == K_BACK && app_id == A_CONTACTS && id_edit) { id_val /= 10; contacts_draw(); return; }
 	if (k == K_BACK && app_id == A_SAT && sat_set) { satset_key(k); return; }
+	if (k == K_BACK && app_id == A_SAT && sat_rx) { rx_stop(); return; }
 	if (k == K_BACK && app_id == A_SAT && sat_view >= 0) { sat_view = -1; sats_focus(-1); list_set(NSATS, lst_i, sat_row); lst_small = 1; sats_draw(); return; }
 	if (k == K_BACK && app_id == A_PAGER && page_view >= 0) { page_view = -1; pager_draw(); return; }
 	if (k == K_BACK && app_id == A_APRS && call_edit) { if (call_len) { saved.call[--call_len] = 0; tap_key = 0; } aprs_draw(); return; }
@@ -2871,6 +2936,7 @@ static void app_key(int k)
 		if (list_key(k)) contacts_draw();
 		break;
 	case A_SAT:
+		if (sat_rx) { if (k == K_OK) rx_stop(); return; }
 		if (sat_set) { satset_key(k); return; }
 		if (sat_view < 0 && (k == K_STAR || k == K_HASH)) { sat_set = k == K_STAR ? 1 : 2; if (sat_set == 1) { ps_glen = ps_nlen[0] = ps_nlen[1] = 0; ps_grid[0] = ps_num[0][0] = ps_num[1][0] = 0; ps_field = 0; } else { ts_len = 0; ts_buf[0] = 0; } tap_key = 0; satset_draw(); return; }
 		if (sat_view >= 0) {
@@ -2881,6 +2947,7 @@ static void app_key(int k)
 			else if (pg >= 0) { sat_page = pg; sat_detail(1); }
 			return;
 		}
+		if (k == K_0) { rx_start(); return; }
 		if (k == K_P1) {	// remove: asked twice, so a slip of the thumb keeps the satellite
 			if (!NSATS) return;
 			if (sat_del != lst_i) { sat_del = lst_i; char t[32], *p = put_s(t, "P1 again: remove "); strncpy(p, satdefs[lst_i].name, 12); p[12] = 0; toast(t); return; }
@@ -3068,6 +3135,7 @@ void ui_ptt(int down)
 	if (down) radio_wake();
 	if (screen == S_PIN && !pin_new) return;		// locked until the PIN
 	if (latch_on()) { if (!down) return; down = !rv.tx; }
+	if (down && sat_rx) rx_stop();		// a transmission ends the listening
 	if (down) {
 		if (fm_on) fm_toggle();		// broadcast FM pauses for a transmission
 		scope_off_for_tx();
@@ -3409,7 +3477,7 @@ void ui_tick(uint32_t ms)
 		toast_ms = toast_ms > ms ? toast_ms - ms : 0;
 		if (!toast_ms) ui_redraw();
 	}
-	sec_acc += ms; satclk_tick(ms); sat_follow_tick(ms);
+	sec_acc += ms; satclk_tick(ms); sat_follow_tick(ms); rx_tick(ms);
 	{ double sj; if (satclk_jd(&sj)) { local_time_jd(sj); if (!time_known) { time_known = 1; last_minute = 255; } } }	// GPS time, else the counted clock
 	if (!time_known && sec_acc >= 60000) { sec_acc -= 60000; if (++rv.minute == 60) { rv.minute = 0; rv.hour = (uint8_t)((rv.hour + 1) % 24); } }
 	if (sec_acc >= 60000) sec_acc = 0;
@@ -3463,7 +3531,7 @@ void ui_tick(uint32_t ms)
 			}
 		}
 		if (screen == S_APP && app_id == A_RADIOCHK) radiochk_draw(0);
-		if (screen == S_APP && app_id == A_SAT) { if (sat_view >= 0) sat_detail(0); else { for (int i = lst_top; i < lst_top + LROWS && i < NSATS; i++) list_row(i); } }
+		if (screen == S_APP && app_id == A_SAT) { if (sat_rx) {} else if (sat_view >= 0) sat_detail(0); else { for (int i = lst_top; i < lst_top + LROWS && i < NSATS; i++) list_row(i); } }
 		p25_track();
 		if (screen == S_APP && app_id == A_P25) p25_draw(0);
 		{ static uint32_t ts1, ts2; if (screen == S_APP && app_id == A_TEXT && (wxt.seq != ts1 || dmr_msg_seq != ts2)) { ts1 = wxt.seq; ts2 = dmr_msg_seq; text_draw(0); } }

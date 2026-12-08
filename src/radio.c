@@ -724,7 +724,32 @@ int radio_dtmf(char key)		// while transmitting FM: the key's DTMF pair for 120 
 	c7_dtmf(lo, hi); dtmf_ms = 120;
 	return 1;
 }
-static void pcm_vox(void) { REG(0x11000000u + 0x3B0) = 0x10; static int16_t b[80]; for (int i = 0; i < 80; i++) b[i] = ((volatile int16_t *)0x18000000u)[i]; vox_samples(b, 80); }
+// the microphone's samples, 80 every 10 ms: to the VOX, and while the satellite sound transfer listens into a ring the main loop drains
+// (the decoder is too much for an interrupt, and a flash write elsewhere must not stop the microphone)
+static uint8_t sound_on; static volatile uint8_t sound_w; static uint8_t sound_r; static int16_t sound_ring[4][80]; static uint16_t sound_lvl;
+static void pcm_vox(void)
+{
+	REG(0x11000000u + 0x3B0) = 0x10;
+	static int16_t v[80]; int16_t *b = sound_on ? sound_ring[sound_w & 3] : v;
+	for (int i = 0; i < 80; i++) b[i] = ((volatile int16_t *)0x18000000u)[i];
+	if (vox_level) vox_samples(b, 80);
+	if (sound_on) sound_w++;
+}
+static void sound_block(const int16_t *b, int n)
+{
+	int m = 0; for (int i = 0; i < n; i++) { int a = b[i] < 0 ? -b[i] : b[i]; if (a > m) m = a; }
+	sound_lvl = (uint16_t)m;
+	aprs_samples(b, n);
+}
+void radio_sound(int on) { sound_on = (uint8_t)on; sound_r = sound_w; sound_lvl = 0; }
+int radio_sound_ok(void) { return !digital_now(); }		// the microphone reaches the CPU on the FM modes only
+unsigned radio_sound_level(void) { return sound_lvl; }
+void radio_sound_feed(const int16_t *b, int n) { if (sound_on) sound_block(b, n); }	// the web emulator's microphone
+static void sound_drain(void)
+{
+	if ((uint8_t)(sound_w - sound_r) > 4) sound_r = (uint8_t)(sound_w - 4);	// the main loop fell behind: the oldest blocks are lost
+	while (sound_r != sound_w) { sound_block(sound_ring[sound_r & 3], 80); sound_r++; }
+}
 static void permit_tone(void)		// two short beeps on the speaker before a digital transmission
 {
 	static int16_t f[160];
@@ -1271,10 +1296,11 @@ void radio_tick(uint32_t ms)
 	if (dtmf_ms) { if (dtmf_ms <= ms) { dtmf_ms = 0; c7_dtmf(0, 0); } else dtmf_ms -= ms; }
 	// VOX (FM): the mic samples to the CPU while it is on; keys when speech starts and the channel is quiet
 	{
-		int want = vox_level && !digital_now() && !scope_on && !p25_tx && !nx_tx;
+		int want = (vox_level || sound_on) && !digital_now() && !scope_on && !p25_tx && !nx_tx;
 		if (want && !vox_on) { irq_set(IRQ_PCM_WR, pcm_vox); irq_enable(IRQ_PCM_WR, 1); c7_mic_pcm(1); vox_on = 1; }
 		if (!want && vox_on) { irq_enable(IRQ_PCM_WR, 0); c7_mic_pcm(0); vox_on = 0; }
-		if (vox_on) {
+		if (vox_on && sound_on) sound_drain();
+		if (vox_on && vox_level) {
 			int k = vox_keyed(vox_level, ms);
 			if (k && !txing && !rf.open) { if (radio_ptt(1)) { vox_tx = 1; changed = 1; } }
 			else if (!k && txing && vox_tx) { radio_ptt(0); changed = 1; }

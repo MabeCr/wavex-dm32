@@ -6,6 +6,8 @@
 #include "flash.h"
 #include "mini.h"
 #include "satset.h"
+#include "satsound.h"
+#include "aprs.h"
 
 #define NBUILT 8
 static const satdef_t builtin[NBUILT] = {
@@ -95,6 +97,61 @@ int sats_delete(int i)
 	int at = satset_find(port_sect, satdefs[i].norad, satdefs[i].name);
 	return at >= 0 && satset_del(port_sect, at) && store_save(port_sect);
 }
+// ---- by sound ----
+static satsound_rx_t rx; static satsound_rec_t rrec; static sats_rxs_t rxs; static uint8_t rx_on, rx_dirty;
+static void rx_apply(const satsound_rec_t *r)
+{
+	sat_t t; char name[16];
+	if (!sgp4_init(&t, r->line1, r->line2)) { rxs.refused++; return; }	// a deep-space orbit: the model does not handle it
+	uint32_t nr = satset_norad(r->line1);
+	memcpy(name, r->name, 15); name[15] = 0;
+	int at = satset_find(port_sect, nr, name), n = satset_count(port_sect);
+	if (at >= 0) {
+		uint8_t *rec = port_sect + 16 + SATSET_REC * at;
+		int later = satset_epoch(r->line1) > satset_epoch((const char *)rec + 16), fill = 0;
+		for (int j = 0; later && j < n; j++) {	// one orbit, every profile of it (the ISS's voice and its repeater)
+			uint8_t *o = port_sect + 16 + SATSET_REC * j;
+			if (satset_norad((const char *)o + 16) == nr) { memcpy(o + 16, r->line1, 69); memcpy(o + 86, r->line2, 69); }
+		}
+		if (r->has_prof && !(rec[156] | rec[157] | rec[158] | rec[159] | rec[160] | rec[161] | rec[162] | rec[163])) {	// a satellite loaded without frequencies takes the sender's
+			for (int b = 0; b < 4; b++) { rec[156 + b] = (uint8_t)(r->prof.down_hz >> (8 * b)); rec[160 + b] = (uint8_t)(r->prof.up_hz >> (8 * b)); }
+			rec[164] = (uint8_t)r->prof.up_tone; rec[165] = (uint8_t)(r->prof.up_tone >> 8); fill = 1;
+		}
+		if (later || fill) { rxs.updated++; rx_dirty = 1; } else rxs.kept++;
+		return;
+	}
+	if (n >= SATSET_MAX) { rxs.full++; return; }
+	uint32_t dn = 0, up = 0; uint16_t tone = 0; const char *note = "";
+	if (r->has_prof) { dn = r->prof.down_hz; up = r->prof.up_hz; tone = r->prof.up_tone; }
+	else for (int pass = 0; pass < 2 && !dn && !up; pass++)	// the built-in one with this name, else with this number
+		for (int i = 0; i < NBUILT; i++) {
+			if (satset_norad(builtin[i].l1) != nr || (pass == 0 && strcmp(builtin[i].name, name))) continue;
+			dn = builtin[i].down; up = builtin[i].up; tone = builtin[i].tone; note = builtin[i].note; break;
+		}
+	uint8_t rec[SATSET_REC];
+	satset_rec(rec, name, r->line1, r->line2, dn, up, tone, note);
+	if (satset_put(port_sect, rec)) { rxs.added++; rx_dirty = 1; } else rxs.full++;
+}
+static int rx_frame(const uint8_t *f, int n)
+{
+	if (!rx_on || n < 1 || f[0] != SS_MAGIC) return 0;
+	if (satsound_rx_frame(&rx, f, n, &rrec) == SSRX_NEW) rx_apply(&rrec);
+	return 1;
+}
+void sats_rx_begin(void)
+{
+	store_load(port_sect);
+	satsound_rx_init(&rx); memset(&rxs, 0, sizeof rxs); rx_dirty = 0; rx_on = 1; aprs_raw = rx_frame;
+}
+void sats_rx_get(sats_rxs_t *s) { *s = rxs; s->heard = rx.heard; s->count = rx.count; s->bad = (uint8_t)(rx.bad > 255 ? 255 : rx.bad); s->dups = (uint8_t)(rx.dups > 255 ? 255 : rx.dups); }
+int sats_rx_end(void)
+{
+	if (!rx_on) return 0;
+	rx_on = 0; aprs_raw = 0;
+	if (!rx_dirty) return 0;
+	return store_save(port_sect) ? rxs.added + rxs.updated : -1;
+}
+
 double sats_age_days(int i, double jd_now) { return i >= 0 && i < nsats ? jd_now - sats[i].epoch_jd : 0; }
 
 // Next passes, a little at a time (satpass.c): each satellite keeps SAT_NP of them, the one being looked at (sats_focus) first.

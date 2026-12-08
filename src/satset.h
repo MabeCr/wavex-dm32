@@ -13,6 +13,8 @@ enum { SATSET_OK, SATSET_ERR_LENGTH, SATSET_ERR_LINE, SATSET_ERR_CHECKSUM, SATSE
 int satset_check(const char *l1, const char *l2);	// 0, or why not: a 69-column line each, numbered 1 and 2, check digits right, the same catalog number
 uint32_t satset_norad(const char *l1);			// the catalog number of a line 1 or 2 (columns 3-7; a leading letter in the Alpha-5 form counts 10-33), 0 if none
 
+double satset_epoch(const char *l1);			// the element set's epoch from line 1 (columns 19-32) as year * 1000 + day of year: bigger is later
+
 // A 4 KB sector as the website writes it: "WXTL", count (u16) at 4, record size at 8, records from byte 16. A record:
 // name 0-15, line 1 16-85, line 2 86-155, down 156, up 160 (Hz, u32), tone 164 (u16, 0.1 Hz), note 166-175
 void satset_blank(uint8_t *sec);			// an empty list

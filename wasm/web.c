@@ -6,6 +6,7 @@
 #include "../src/ui.h"
 #include "../src/gps.h"
 #include "../src/radio.h"
+#include "../src/aprs.h"
 #include "../src/settings.h"
 void gps_power(int on) { (void)on; }
 void gps_poll(void) {}
@@ -112,6 +113,11 @@ __attribute__((export_name("sat_down"))) unsigned web_sat_down(int i) { return s
 __attribute__((export_name("sats_from_web"))) int web_sats_from_web(void) { return sats_from_web(); }
 __attribute__((export_name("sat_del"))) int web_sat_del(int i) { return sats_delete(i); }
 __attribute__((export_name("sat_age"))) double web_sat_age(int i, double jd) { return sats_age_days(i, jd); }
+// the microphone, for the tests: samples go into micbuf (8 kHz, 16 bit), then mic_feed(n) hands n of them to the radio as the microphone's
+static int16_t micbuf[4096];
+__attribute__((export_name("micbuf"))) int16_t *web_micbuf(void) { return micbuf; }
+__attribute__((export_name("mic_feed"))) void web_mic_feed(int n) { radio_sound_feed(micbuf, n); }
+__attribute__((export_name("aprs_counts"))) int web_aprs_counts(int bad) { return (int)(bad ? aprs_bad : aprs_frames); }
 __attribute__((export_name("alarms"))) int web_alarms(void) { return ui_alarm_count(); }
 __attribute__((export_name("sat_n"))) int web_sat_n(void) { return nsats; }
 // field: 0 rise (Julian date), 1 set, 2 peak elevation, 3 state of the first pass

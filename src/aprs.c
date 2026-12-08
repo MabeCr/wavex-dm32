@@ -97,6 +97,7 @@ static void got_frame(const uint8_t *f, int n)
 	changed = 1;
 }
 
+int (*aprs_raw)(const uint8_t *frame, int n);
 static void bit_in(int b)	// one NRZI-decoded bit
 {
 	if (b) {
@@ -106,7 +107,7 @@ static void bit_in(int b)	// one NRZI-decoded bit
 		if (ones == 6) {			// a flag: the end of one frame, the start of the next
 			if (flen >= 18) {
 				uint16_t c = (uint16_t)(frame[flen - 2] | frame[flen - 1] << 8);
-				if (c == fcs(frame, flen - 2)) { aprs_frames++; port_kiss_ax25(frame, flen - 2); got_frame(frame, flen - 2); } else aprs_bad++;
+				if (c == fcs(frame, flen - 2)) { aprs_frames++; if (!aprs_raw || !aprs_raw(frame, flen - 2)) { port_kiss_ax25(frame, flen - 2); got_frame(frame, flen - 2); } } else aprs_bad++;
 			}
 			flen = 0; nbits = 0; byte = 0; inframe = 1; ones = 0;
 			return;

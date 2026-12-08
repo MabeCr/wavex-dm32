@@ -35,6 +35,14 @@ int satset_check(const char *l1, const char *l2)
 	return a && a == b ? SATSET_OK : SATSET_ERR_MISMATCH;
 }
 
+double satset_epoch(const char *l)
+{
+	int yy = (l[18] - '0') * 10 + (l[19] - '0');
+	double day = 0, f = 0.1; int i = 20;
+	for (; i < 23; i++) day = day * 10 + (l[i] - '0');
+	if (l[i] == '.') for (i++; i < 32 && l[i] >= '0' && l[i] <= '9'; i++, f /= 10) day += (l[i] - '0') * f;
+	return (yy >= 57 ? 1900 + yy : 2000 + yy) * 1000.0 + day;
+}
 void satset_blank(uint8_t *s) { memset(s, 0xFF, 4096); memcpy(s, "WXTL", 4); s[4] = s[5] = s[6] = s[7] = 0; s[8] = SATSET_REC; s[9] = s[10] = s[11] = 0; memset(s + 12, 0xFF, 4); }
 int satset_count(const uint8_t *s)
 {

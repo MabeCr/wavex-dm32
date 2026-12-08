@@ -154,6 +154,11 @@ void radio_call_restore(void);		// and back	// the Call app: PTT makes a private
 int radio_call_ready(void);		// DMR on and an ID set
 int radio_call_secure(void);		// the call's voice goes encrypted (a privacy key on, not a ham band)
 int radio_call_signal(uint32_t dst, char kind);	// R ring, A answer, D decline, E end	// DMR text in DMR, else a WaveX text
+// The satellite sound transfer (sats.c): while on, the microphone's samples go to the AFSK decoder. Needs an FM mode
+void radio_sound(int on);
+int radio_sound_ok(void);
+unsigned radio_sound_level(void);		// the loudest sample of the last 10 ms block
+void radio_sound_feed(const int16_t *b, int n);	// samples from somewhere else (the web emulator's microphone)
 int radio_aprs_raw(const uint8_t *f, int n);	// KISS: an AX.25 frame from the PC out on the APRS frequency
 void radio_hotspot(int on, uint32_t hz, int cc);	// hotspot mode: DMR receive on hz (0: back to the channel)
 int radio_power(void);

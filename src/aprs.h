@@ -29,4 +29,5 @@ int aprs_frame(uint8_t *f, int max, const char *call, int ssid, int32_t lat_e5, 
 int aprs_beacon(const char *call, int ssid, int32_t lat_e5, int32_t lon_e5, const char *comment);	// 1 sent (blocks ~1 s)
 const uint8_t *aprs_sent(int *n);	// the last frame sent (no FCS), for the tests
 int aprs_send_raw(const uint8_t *frame, int len);	// an AX.25 frame without FCS (KISS); the caller keys
+extern int (*aprs_raw)(const uint8_t *frame, int n);	// a frame (no FCS) that passed its check goes here first; 1: taken, it is no APRS (the satellite sound transfer)
 int aprs_new(void);				// stations changed since the last call

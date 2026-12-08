@@ -15,6 +15,12 @@ int sats_from_web(void);
 // or remove one. Each returns 1 when the sector was written and the list reloaded. Removing the last one gives back the built-in list
 int sats_put(const char *name, const char *l1, const char *l2, uint32_t down, uint32_t up, uint16_t tone, const char *note);
 int sats_delete(int i);
+// Receiving element sets by sound (satsound.h): begin stages the list in the shared sector buffer, the frames the decoder passes in are applied
+// to it (a satellite the radio has is updated by a later element set; a new one is added while there is room), end writes it
+typedef struct { uint8_t heard, count, added, updated, kept, full, refused, bad, dups; } sats_rxs_t;
+void sats_rx_begin(void);
+void sats_rx_get(sats_rxs_t *s);
+int sats_rx_end(void);			// the number of satellites added or updated and now saved; -1 when the flash would not take them
 double sats_age_days(int i, double jd_now);	// how old satellite i's element set is		// 1: the list came from the website (My radio > Satellites)
 void sats_init(void);
 void sats_step(double jd_now, double lat, double lon, int budget);	// pass search, budget look() calls
