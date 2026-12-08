@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # CI: the real firmware build with the C-SKY compiler, its size against the flash and RAM the linker script gives
-# it, and the host and web tests. The compiler comes from the same csky-elf GCC 14 image the RadioFoundry builds use
-# (RadioFoundry's tools/docker/csky-toolchain), so no job builds a compiler from source.
+# it, and the host and web tests.
 #
-# The image: the repository variable CSKY_IMAGE (default below). A private ghcr.io package needs this repository under
-# the package's "Manage Actions access" (read), or a read-only token in the secret CSKY_REGISTRY_TOKEN.
+# The compiler image is made by toolchain.yml (run it by hand once). It is linked to this repository, so the job's own
+# token pulls it. The repository variable CSKY_IMAGE can name another image; a private copy elsewhere needs the secret
+# CSKY_REGISTRY_TOKEN.
 name: CI
 
 on:
@@ -27,7 +27,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
-      IMAGE: ${{ vars.CSKY_IMAGE || 'ghcr.io/mabecr/rfoundry-csky-gcc14:20261011b' }}
+      IMAGE: ${{ vars.CSKY_IMAGE || 'ghcr.io/mabecr/wavex-csky-gcc14:14.2.0' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -38,7 +38,7 @@ jobs:
         run: |
           set -eu
           echo "$TOKEN" | docker login ghcr.io -u "$USER" --password-stdin
-          docker pull -q "$IMAGE" || { echo "::error::cannot pull $IMAGE: set the variable CSKY_IMAGE, and give this repository read access to the package (or set the secret CSKY_REGISTRY_TOKEN)"; exit 1; }
+          docker pull -q "$IMAGE" || { echo "::error::cannot pull $IMAGE: run the Toolchain image workflow once, or set the variable CSKY_IMAGE"; exit 1; }
           docker logout ghcr.io
 
       - name: Build

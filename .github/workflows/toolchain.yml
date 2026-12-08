@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Builds the C-SKY compiler (binutils, GCC 14, newlib: about an hour on a hosted runner) and publishes it as the image the
+# CI workflow builds the firmware in: ghcr.io/<owner>/wavex-csky-gcc14:<GCC version>. Run it by hand, once, and again
+# only when the compiler changes. The package is linked to this repository, so CI's own token can pull it.
+name: Toolchain image
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the compiler
+        run: |
+          set -eu
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends texinfo bison flex libgmp-dev libmpfr-dev libmpc-dev libisl-dev zlib1g-dev
+          mkdir -p "$RUNNER_TEMP/ctx"
+          PREFIX="$RUNNER_TEMP/ctx/csky-elf" SRC="$RUNNER_TEMP/src" CLEAN=1 tools/build-csky-gcc14.sh
+      - name: Publish the image
+        env:
+          TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          set -eu
+          owner=$(echo "${{ github.repository_owner }}" | tr A-Z a-z)
+          img=ghcr.io/$owner/wavex-csky-gcc14:14.2.0
+          echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          cp tools/docker/csky.Dockerfile "$RUNNER_TEMP/ctx/Dockerfile"
+          docker build -t "$img" "$RUNNER_TEMP/ctx"
+          docker push "$img"
+          echo "Published \`$img\`" >> "$GITHUB_STEP_SUMMARY"
