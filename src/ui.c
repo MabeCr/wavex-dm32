@@ -3261,7 +3261,6 @@ static void local_time_of(int y, int mo, int d, int h, int mi)	// the local cloc
 	rv.minute = (uint8_t)(mins % 60);
 	lt_day = (uint8_t)dd; lt_month = (uint8_t)mm; lt_year = (uint8_t)(yy - 2000); lt_dst = (uint8_t)dst;
 }
-static void local_time(void) { local_time_of(2000 + gps.year, gps.month, gps.day, gps.hour, gps.minute); }
 static void local_time_jd(double jd)		// from the satellite clock: the GPS time, or the counted clock behind it
 {
 	double since = jd - 2451544.5;			// days since 2000-01-01 00:00 UTC

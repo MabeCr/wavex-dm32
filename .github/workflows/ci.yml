@@ -68,6 +68,13 @@ jobs:
           [ "$img" -le "$flash" ] || { echo "::error::the image is larger than the flash region"; exit 1; }
           [ $((data + bss)) -le "$ram" ] || { echo "::error::data and bss are larger than RAM"; exit 1; }
 
+      - name: Biggest RAM users
+        run: |
+          set -eu
+          { echo "### Largest RAM symbols (data and bss)"; echo; echo '```'
+            docker run --rm -v "$PWD:/w" -w /w "$IMAGE" sh -c 'csky-elf-nm -S --size-sort -t d build/wavex-dm32.elf | grep -i " [bBdD] " | tail -15 | tac'
+            echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Warnings
         run: |
           n=$(grep -c "warning:" build.log || true)
