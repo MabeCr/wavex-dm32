@@ -30,6 +30,7 @@ static void key_action(int a)
 	case 13: open_app(A_GPS); return;
 	case 14: open_app(A_WEATHER); return;
 	case 15: open_app(A_FIND); return;
+	case 16: settings[SET_FLIP].v = !settings[SET_FLIP].v; settings_apply(SET_FLIP); toast(settings[SET_FLIP].v ? "Screen flipped" : "Screen upright"); return;
 	}
 }
 static int pend_key, pend_fired, k11_bypass;

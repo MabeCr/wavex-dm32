@@ -142,7 +142,7 @@ static const char *const v_sleep[] = { "Off", "15 min", "30 min", "1 hour", "2 h
 static const char *const v_track[] = { "Off", "Every 10 s", "Every 30 s", "Every 1 min", "Every 5 min" };
 static const char *const v_satalarm[] = { "Off", "5 min before", "10 min before" };
 static const char *const v_keyact[] = { "Default", "FM radio", "Flashlight", "Monitor", "Scan", "Call app", "S-meter", "VFO / channel", "Next zone",
-	"TX power", "Key lock", "Dual watch", "Text app", "GPS", "Weather", "Find channel" };
+	"TX power", "Key lock", "Dual watch", "Text app", "GPS", "Weather", "Find channel", "Flip screen" };
 static const uint32_t callch_hz[] = { 441000000, 446075000, 446500000, 433450000 };
 static const char *const v_apo[] = { "Off", "30 min", "1 h", "2 h", "4 h" };
 // Time zones by name, with daylight saving worked out from the date (US and European rules)
@@ -192,7 +192,7 @@ static const uint32_t tg_ids[] = { 91, 93, 3100, 92, 95, 8, 9, 2, 310, 311, 9990
 #define TG_OF(v) ((v) == TG_CUSTOM ? custom_tg() : tg_ids[(v)])
 enum { SET_MODE, SET_SQ, SET_STEP, SET_BW, SET_OFFS, SET_TONE, SET_DCS, SET_CC, SET_TS, SET_TG, SET_POWER, SET_TOT, SET_ROGER, SET_BUSY, SET_MIC,
        SET_LIGHT, SET_GPS, SET_TZ, SET_HOURS, SET_VOX, SET_DECODE, SET_MDC, SET_PERMIT, SET_PORT, SET_TRUNK, SET_ROAM, SET_TEXTBG, SET_BOOTSND, SET_THEME, SET_AUTOLOCK, SET_PIN, SET_DLEVEL, SET_APO, SET_LATCH, SET_CALLCH, SET_SCANRES, SET_SCANBOOT, SET_BTRIM, SET_AUTOOFS, SET_WIDERX, SET_SHAREPOS, SET_SK2, SET_TRIM, SET_BRIGHT, SET_DIM, SET_ENDBEEP,
-       SET_SCANALL, SET_PRIOW, SET_SAVER, SET_SLEEP, SET_WXALERT, SET_TRACK, SET_SATALARM, SET_TALIAS, SET_SK1K, SET_SK1L, SET_SK2L, SET_P1L, SET_P2L, SET_WDOG, SET_ABOUT, NSET };
+       SET_SCANALL, SET_PRIOW, SET_SAVER, SET_SLEEP, SET_WXALERT, SET_TRACK, SET_SATALARM, SET_TALIAS, SET_SK1K, SET_SK1L, SET_SK2L, SET_P1L, SET_P2L, SET_WDOG, SET_FLIP, SET_ABOUT, NSET };
 static setting_t settings[NSET] = {
 	[SET_MODE] = { "Mode", IC_RADIO, C_BLUE, 10, v_mode, 0 },
 	[SET_SQ] = { "Squelch", IC_SCOPE, C_BLUE, 10, v_sq, 2 },
@@ -233,15 +233,16 @@ static setting_t settings[NSET] = {
 	[SET_SAVER] = { "Battery saver", IC_TOOLS, C_GREEN, 2, v_onoff, 0 },
 	[SET_SLEEP] = { "Sleep timer", IC_RECENT, C_PURPLE, 5, v_sleep, 0 },
 	[SET_WDOG] = { "Watchdog", IC_TOOLS, C_RED, 2, v_onoff, 0 },
+	[SET_FLIP] = { "Flip screen", IC_SETTINGS, C_PURPLE, 2, v_onoff, 0 },
 	[SET_WXALERT] = { "Weather alert", IC_WEATHER, C_ORANGE, 2, v_onoff, 0 },
 	[SET_TRACK] = { "GPS track", IC_GPS, C_BLUE, 5, v_track, 0 },
 	[SET_SATALARM] = { "Pass alarm", IC_SAT, C_ORANGE, 3, v_satalarm, 0 },
 	[SET_TALIAS] = { "Send alias", IC_CONTACTS, C_GREEN, 2, v_onoff, 0 },
-	[SET_SK1K] = { "SK1 key", IC_RADIO, C_BLUE, 16, v_keyact, 0 },
-	[SET_SK1L] = { "SK1 hold", IC_RADIO, C_TEAL, 16, v_keyact, 0 },
-	[SET_SK2L] = { "SK2 hold", IC_RADIO, C_TEAL, 16, v_keyact, 0 },
-	[SET_P1L] = { "P1 hold", IC_RADIO, C_PURPLE, 16, v_keyact, 0 },
-	[SET_P2L] = { "P2 hold", IC_RADIO, C_PURPLE, 16, v_keyact, 0 },
+	[SET_SK1K] = { "SK1 key", IC_RADIO, C_BLUE, 17, v_keyact, 0 },
+	[SET_SK1L] = { "SK1 hold", IC_RADIO, C_TEAL, 17, v_keyact, 0 },
+	[SET_SK2L] = { "SK2 hold", IC_RADIO, C_TEAL, 17, v_keyact, 0 },
+	[SET_P1L] = { "P1 hold", IC_RADIO, C_PURPLE, 17, v_keyact, 0 },
+	[SET_P2L] = { "P2 hold", IC_RADIO, C_PURPLE, 17, v_keyact, 0 },
 	[SET_TRIM] = { "Freq trim", IC_SCOPE, C_TEAL, 11, v_trim, 0 },
 	[SET_SHAREPOS] = { "Share GPS", IC_GPS, C_GREEN, 2, v_onoff, 0 },
 	[SET_WIDERX] = { "Wide receive", IC_SCOPE, C_PURPLE, 2, v_onoff, 0 },
@@ -318,6 +319,7 @@ static void settings_apply(int i)	// a row's value to the radio, and kept for th
 		break;
 	case SET_PORT: port_set_mode(v); if (!restoring) toast(v == PORT_HOTSPOT ? "Hotspot: start MMDVMHost / Pi-Star on the cable" : v == PORT_KISS ? "KISS TNC: APRS heard goes to the PC" : v == PORT_CAT ? "CAT on: hamlib model 2014" : v == PORT_NMEA ? "GPS sentences out of the cable" : "PC link: the WaveX PC page can connect"); break;
 	case SET_VOX: case SET_DECODE: case SET_MDC: case SET_PERMIT: analog_apply(); break;
+	case SET_FLIP: disp_flip(v); if (!restoring) theme_redraw = 1; break;	// a radio worn upside down: the picture turned 180 degrees
 	case SET_THEME: gfx_theme(v == 8 ? (rv.hour >= 7 && rv.hour < 19 ? 3 : 0) : v); if (!restoring) theme_redraw = 1; break;	// Auto: Light by day, WaveX at night	// the whole screen in the new colours
 	case SET_DLEVEL: voice_agc(v); break;
 	case SET_PIN: if (v && !restoring) { pin_new = 1; pin_n = 0; screen = S_PIN; pin_draw(); return; } break;	// a new PIN first
@@ -2871,7 +2873,7 @@ static const int8_t grp_rows[][14] = {
 	{ SET_MODE, SET_SQ, SET_STEP, SET_BW, SET_OFFS, SET_AUTOOFS, SET_POWER, SET_TOT, SET_BUSY, -1 },
 	{ SET_TONE, SET_DCS, SET_ROGER, SET_MIC, SET_VOX, SET_MDC, -1 },
 	{ SET_CC, SET_TS, SET_TG, SET_TRUNK, SET_ROAM, SET_PERMIT, SET_DLEVEL, SET_DECODE, SET_CALLCH, SET_SHAREPOS, SET_TALIAS, -1 },
-	{ SET_THEME, SET_BRIGHT, SET_LIGHT, SET_DIM, SET_HOURS, SET_TZ, SET_BOOTSND, SET_ENDBEEP, -1 },
+	{ SET_THEME, SET_BRIGHT, SET_LIGHT, SET_DIM, SET_HOURS, SET_TZ, SET_BOOTSND, SET_ENDBEEP, SET_FLIP, -1 },
 	{ SET_AUTOLOCK, SET_PIN, SET_APO, SET_SLEEP, SET_SAVER, SET_WDOG, SET_LATCH, SET_BTRIM, -1 },
 	{ SET_SCANRES, SET_SCANALL, SET_PRIOW, SET_SCANBOOT, SET_WXALERT, SET_TRACK, SET_SATALARM, SET_WIDERX, SET_TRIM, SET_GPS, SET_TEXTBG, SET_PORT, -1 },
 	{ SET_SK1K, SET_SK2, SET_SK1L, SET_SK2L, SET_P1L, SET_P2L, -1 },
@@ -3154,6 +3156,7 @@ static void pin_key(int k)
 
 void ui_key(int k)
 {
+	if (settings[SET_FLIP].v) { if (k == K_UP) k = K_DOWN; else if (k == K_DOWN) k = K_UP; }	// the key at the top of the turned screen is the one marked for down
 	idle_key_ms = 0;
 	radio_wake();
 	if (screen == S_PIN) { pin_key(k); return; }

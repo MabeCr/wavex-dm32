@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 export const W = 240, H = 320;
 // key numbers, as in src/ui.h
-export const K = { 0: 1, 1: 2, 2: 3, 3: 4, 4: 5, 5: 6, 6: 7, 7: 8, 8: 9, 9: 10, STAR: 11, HASH: 12, OK: 13, BACK: 14, UP: 15, DOWN: 16, P1: 17, P2: 18 };
+export const K = { 0: 1, 1: 2, 2: 3, 3: 4, 4: 5, 5: 6, 6: 7, 7: 8, 8: 9, 9: 10, STAR: 11, HASH: 12, OK: 13, BACK: 14, UP: 15, DOWN: 16, P1: 17, P2: 18, SK1: 19, SK2: 20 };
 // the Apps by number (ui_demo_open(200 + n)): the order of the A_ enum in src/ui.c
 export const APP = { ZONES: 204, CHANNELS: 205 };
 const wasmPath = fileURLToPath(new URL('../../build/wavex-dm32.wasm', import.meta.url));

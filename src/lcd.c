@@ -48,6 +48,8 @@ void disp_init(void)
 	cmd(0x29);							// display on
 }
 
+void disp_flip(int on) { cmd(0x36); dat(on ? 0x00 : 0xC0); }	// MADCTL: MX and MY on (rotated to the case), or both off
+
 void disp_window(int x, int y, int w, int h)
 {
 	int x1 = x + w - 1, y1 = y + h - 1;

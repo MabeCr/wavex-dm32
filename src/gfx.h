@@ -43,6 +43,7 @@ typedef struct { uint8_t h, asc; uint16_t n; const glyph_t *g; const uint8_t *bi
 
 // The display below this layer: a window, then that many pixels in order
 void disp_init(void);
+void disp_flip(int on);			// the picture turned 180 degrees (a radio worn upside down); draw everything again after
 void disp_window(int x, int y, int w, int h);
 void disp_color(color_t c, uint32_t n);
 void disp_push(const color_t *px, uint32_t n);
