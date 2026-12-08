@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 export const W = 240, H = 320;
 // key numbers, as in src/ui.h
-export const K = { 0: 1, 1: 2, 2: 3, 3: 4, 4: 5, 5: 6, 6: 7, 7: 8, 8: 9, 9: 10, STAR: 11, HASH: 12, OK: 13, BACK: 14, UP: 15, DOWN: 16 };
+export const K = { 0: 1, 1: 2, 2: 3, 3: 4, 4: 5, 5: 6, 6: 7, 7: 8, 8: 9, 9: 10, STAR: 11, HASH: 12, OK: 13, BACK: 14, UP: 15, DOWN: 16, P1: 17, P2: 18 };
 // the Apps by number (ui_demo_open(200 + n)): the order of the A_ enum in src/ui.c
 export const APP = { ZONES: 204, CHANNELS: 205 };
 const wasmPath = fileURLToPath(new URL('../../build/wavex-dm32.wasm', import.meta.url));
@@ -38,8 +38,11 @@ export async function radio() {
 }
 
 // the rows y0..y1 of a framebuffer as a stable fingerprint
-export function region(fb, y0, y1) {
-	return crypto.createHash('sha256').update(fb.subarray(y0 * W * 2, y1 * W * 2)).digest('hex').slice(0, 16);
+export function region(fb, y0, y1, x0 = 0, x1 = W) {
+	if (x0 === 0 && x1 === W) return crypto.createHash('sha256').update(fb.subarray(y0 * W * 2, y1 * W * 2)).digest('hex').slice(0, 16);
+	const h = crypto.createHash('sha256');
+	for (let y = y0; y < y1; y++) h.update(fb.subarray((y * W + x0) * 2, (y * W + x1) * 2));
+	return h.digest('hex').slice(0, 16);
 }
 
 // a PNG of the screen, for looking at a failure (zlib only)

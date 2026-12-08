@@ -1762,18 +1762,19 @@ static void aprs_open(void)
 	list_set(nstations, 0, aprs_row);
 	lst_small = 1;
 }
-static void call_type(int k)		// phone-style letters on the digit keys
+static void tap_type(char *buf, int *len, int max, int k)	// phone-style letters on the digit keys, into buf
 {
 	static const char *const keys[10] = { "0", "1", "ABC2", "DEF3", "GHI4", "JKL5", "MNO6", "PQRS7", "TUV8", "WXYZ9" };
 	int d = k - K_0;
-	if (k == tap_key && tap_ms < 1200 && call_len > 0) { tap_n++; call_len--; }
+	if (k == tap_key && tap_ms < 1200 && *len > 0) { tap_n++; (*len)--; }
 	else tap_n = 0;
-	if (call_len >= 9) return;
+	if (*len >= max) return;
 	const char *c = keys[d];
-	saved.call[call_len++] = c[tap_n % (int)strlen(c)];
-	saved.call[call_len] = 0;
+	buf[(*len)++] = c[tap_n % (int)strlen(c)];
+	buf[*len] = 0;
 	tap_key = k; tap_ms = 0;
 }
+static void call_type(int k) { tap_type(saved.call, &call_len, 9, k); }
 
 // ---- pager: POCSAG pages on a pager frequency ----
 static const uint32_t pager_hz[] = { 152007500, 152240000, 157450000, 158100000, 163250000 };
@@ -2049,10 +2050,103 @@ static void sat_detail(int full)
 	if (sat_page == SP_SKY) sat_page_sky(&L); else if (sat_page == SP_PASSES) sat_page_passes(); else sat_page_track(&L);
 	sat_dots();
 }
+// ---- Place and time: typed in for when the GPS has not given them (a GPS fix or time always wins) ----
+static void sats_draw(void);
+static int sat_set;			// 0 none, 1 the place, 2 the time
+static int ps_mode, ps_field;		// place: 0 grid square, 1 latitude and longitude; which of the two numbers
+static char ps_grid[8], ps_num[2][14]; static int ps_glen, ps_nlen[2];
+static char ts_buf[14]; static int ts_len;	// the time: YYYYMMDDHHMM
+static const char *sat_src_name(void)
+{
+	double a, b;
+	switch (satloc_get(&a, &b)) { case SATLOC_GPS: return "GPS fix"; case SATLOC_TYPED: return "Typed in"; case SATLOC_LAST: return "Last GPS fix"; default: return "None yet"; }
+}
+static void satset_draw(void)
+{
+	char t[40], *p;
+	if (sat_set == 1) {
+		app_title("Your place");
+		gfx_round(CARD_X, 54, CARD_W, 168, 14, C_CARD, C_BG);
+		double la, lo; int src = satloc_get(&la, &lo);
+		p = put_s(t, sat_src_name());
+		if (src) { int32_t a = (int32_t)(la * 1e5 + (la < 0 ? -0.5 : 0.5)), b = (int32_t)(lo * 1e5 + (lo < 0 ? -0.5 : 0.5)); char g[7]; satloc_to_grid(a, b, g); p = put_s(p, "  "); put_s(p, g); }
+		gfx_text(&f_small, 16, 60, t, src == SATLOC_GPS ? C_GREEN : C_DIM, C_CARD);
+		gfx_text(&f_small, 16, 84, "Grid square", ps_mode == 0 ? C_CYAN : C_DIM, C_CARD);
+		gfx_text_r(&f_small, 204, 84, "Lat, long", ps_mode == 1 ? C_CYAN : C_DIM, C_CARD);
+		if (ps_mode == 0) {
+			gfx_text_c(&f_big, SAFE_W / 2, 118, ps_glen ? ps_grid : "FN20xr", ps_glen ? C_TEXT : C_SEP, C_CARD);
+			gfx_text_c(&f_tiny, SAFE_W / 2, 166, "4 or 6 characters, like FN20xr", C_DIM, C_CARD);
+			gfx_text_c(&f_tiny, SAFE_W / 2, 182, "Keys type letters like a phone", C_DIM, C_CARD);
+		} else {
+			for (int f = 0; f < 2; f++) {
+				p = put_s(t, f ? "Lon " : "Lat "); p = put_s(p, ps_nlen[f] ? ps_num[f] : f ? "-74.0060" : "40.7128");
+				gfx_text(&f_med, 16, 110 + f * 32, t, ps_nlen[f] ? C_TEXT : C_SEP, C_CARD);
+				if (f == ps_field) gfx_fill(10, 114 + f * 32, 3, 16, C_CYAN);
+			}
+			gfx_text_c(&f_tiny, SAFE_W / 2, 182, "*: point  #: minus  Up/Down: field", C_DIM, C_CARD);
+		}
+		gfx_text_c(&f_tiny, SAFE_W / 2, 238, "OK: save   Back: delete", C_DIM, C_BG);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 254, "P2: grid or lat/long  P1: forget", C_DIM, C_BG);
+		return;
+	}
+	app_title("Set the time");
+	gfx_round(CARD_X, 54, CARD_W, 140, 14, C_CARD, C_BG);
+	double j; int src = satclk_jd(&j);
+	gfx_text(&f_small, 16, 60, src == SATCLK_GPS ? "GPS time in use" : src == SATCLK_COUNTED ? "Counting from the last time" : "No time yet", src == SATCLK_GPS ? C_GREEN : C_DIM, C_CARD);
+	static const char pat[] = "YYYY-MM-DD HH:MM";
+	char s[20]; int di = 0;
+	for (int i = 0; i < 16; i++) { char c = pat[i]; if (c == '-' || c == ' ' || c == ':') s[i] = c; else s[i] = di < ts_len ? ts_buf[di++] : (char)(c == 'Y' || c == 'M' || c == 'D' || c == 'H' ? '_' : '_'); }
+	s[16] = 0;
+	gfx_text_c(&f_med, SAFE_W / 2, 100, s, C_TEXT, C_CARD);
+	gfx_text_c(&f_small, SAFE_W / 2, 136, "UTC, as digits", C_DIM, C_CARD);
+	gfx_text_c(&f_tiny, SAFE_W / 2, 160, "A GPS time takes over from this", C_DIM, C_CARD);
+	gfx_text_c(&f_tiny, SAFE_W / 2, 214, "OK: set   Back: delete", C_DIM, C_BG);
+}
+static int satset_valid_time(int *y, int *mo, int *d, int *h, int *mi)
+{
+	if (ts_len != 12) return 0;
+	int v[6]; for (int i = 0; i < 12; i++) if (ts_buf[i] < '0' || ts_buf[i] > '9') return 0;
+	v[0] = (ts_buf[0] - '0') * 1000 + (ts_buf[1] - '0') * 100 + (ts_buf[2] - '0') * 10 + (ts_buf[3] - '0');
+	for (int i = 1; i < 5; i++) v[i] = (ts_buf[2 + 2 * i] - '0') * 10 + (ts_buf[3 + 2 * i] - '0');
+	if (v[0] < 2026 || v[0] > 2099 || v[1] < 1 || v[1] > 12 || v[2] < 1 || v[2] > 31 || v[3] > 23 || v[4] > 59) return 0;
+	*y = v[0]; *mo = v[1]; *d = v[2]; *h = v[3]; *mi = v[4];
+	return 1;
+}
+static void satset_key(int k)
+{
+	if (sat_set == 1) {
+		char *b = ps_mode ? ps_num[ps_field] : ps_grid; int *n = ps_mode ? &ps_nlen[ps_field] : &ps_glen;
+		if (k == K_P2) { ps_mode = !ps_mode; }
+		else if (k == K_P1) { satloc_clear_typed(); sats_reset(); toast("Typed place forgotten"); }
+		else if (k >= K_0 && k <= K_9) { if (ps_mode) { if (*n < 12) { b[(*n)++] = (char)('0' + k - K_0); b[*n] = 0; } } else tap_type(b, n, 6, k); }
+		else if (ps_mode && k == K_STAR) { if (*n < 12) { b[(*n)++] = '.'; b[*n] = 0; } }
+		else if (ps_mode && k == K_HASH) { if (*n && b[0] == '-') { memmove(b, b + 1, (size_t)*n); (*n)--; } else if (*n < 12) { memmove(b + 1, b, (size_t)*n + 1); b[0] = '-'; (*n)++; } }
+		else if (ps_mode && (k == K_UP || k == K_DOWN)) ps_field = !ps_field;
+		else if (k == K_BACK) { if (*n) { b[--(*n)] = 0; tap_key = 0; } else { sat_set = 0; sats_draw(); return; } }
+		else if (k == K_OK) {
+			int32_t la, lo; int ok;
+			if (!ps_mode) ok = satloc_from_grid(ps_grid, &la, &lo);
+			else { char s[30], *q = put_s(s, ps_num[0]); *q++ = ' '; put_s(q, ps_num[1]); ok = satloc_from_latlon(s, &la, &lo); }
+			if (!ok) { toast("Not a place: check it"); return; }
+			satloc_set_typed(la, lo); sats_reset(); sat_set = 0; toast("Place saved"); sats_draw(); return;
+		}
+		satset_draw();
+		return;
+	}
+	if (k >= K_0 && k <= K_9) { if (ts_len < 12) { ts_buf[ts_len++] = (char)('0' + k - K_0); ts_buf[ts_len] = 0; } }
+	else if (k == K_BACK) { if (ts_len) ts_buf[--ts_len] = 0; else { sat_set = 0; sats_draw(); return; } }
+	else if (k == K_OK) {
+		int y, mo, d, h, mi;
+		if (!satset_valid_time(&y, &mo, &d, &h, &mi)) { toast("Not a time: YYYYMMDDHHMM"); return; }
+		satclk_set(y, mo, d, h, mi, 0); sats_reset(); sat_set = 0; toast("Time set"); sats_draw(); return;
+	}
+	satset_draw();
+}
 static void sats_draw(void)
 {
+	if (sat_set) { satset_draw(); return; }
 	if (sat_view >= 0) { sat_detail(1); return; }
-	list_draw("Satellites", "OK: pass details and tuning");
+	list_draw("Satellites", "OK: details   *: place   #: time");
 }
 
 // ---- contacts: your DMR ID, then the talkgroups (OK calls one on the VFO in DMR) ----
@@ -2246,7 +2340,7 @@ static void open_app(int id)
 	if (id == A_APRS) aprs_open();
 	if (id == A_PAGER) pager_open();
 	if (id == A_CONTACTS) { id_edit = 0; list_set(NTGS + C_IDS, 0, contact_row); }
-	if (id == A_SAT) { sat_view = -1; sats_focus(-1); list_set(NSATS, 0, sat_row); lst_small = 1; }
+	if (id == A_SAT) { sat_view = -1; sat_set = 0; sats_focus(-1); list_set(NSATS, 0, sat_row); lst_small = 1; }
 	if (id == A_RECENT) { list_set(recent_n, 0, recent_row); lst_small = 1; }
 	if (id == A_FIND) find_open();
 	if (id == A_VOR) { an_clear(); radio_decoders(DEC_SIG); }
@@ -2302,6 +2396,7 @@ static void app_key(int k)
 	if (k == K_BACK && app_id == A_FM && fm_from_key) { fm_from_key = 0; screen = S_HOME; home_draw(); return; }
 	if (k == K_BACK && app_id == A_CHANNELS && ch_edit) { int n = (int)strlen(ch_name); if (n) ch_name[n - 1] = 0; else ch_edit = 0; ch_tap = -1; channels_draw(); return; }
 	if (k == K_BACK && app_id == A_CONTACTS && id_edit) { id_val /= 10; contacts_draw(); return; }
+	if (k == K_BACK && app_id == A_SAT && sat_set) { satset_key(k); return; }
 	if (k == K_BACK && app_id == A_SAT && sat_view >= 0) { sat_view = -1; sats_focus(-1); list_set(NSATS, lst_i, sat_row); lst_small = 1; sats_draw(); return; }
 	if (k == K_BACK && app_id == A_PAGER && page_view >= 0) { page_view = -1; pager_draw(); return; }
 	if (k == K_BACK && app_id == A_APRS && call_edit) { if (call_len) { saved.call[--call_len] = 0; tap_key = 0; } aprs_draw(); return; }
@@ -2651,6 +2746,8 @@ static void app_key(int k)
 		if (list_key(k)) contacts_draw();
 		break;
 	case A_SAT:
+		if (sat_set) { satset_key(k); return; }
+		if (sat_view < 0 && (k == K_STAR || k == K_HASH)) { sat_set = k == K_STAR ? 1 : 2; if (sat_set == 1) { ps_glen = ps_nlen[0] = ps_nlen[1] = 0; ps_grid[0] = ps_num[0][0] = ps_num[1][0] = 0; ps_field = 0; } else { ts_len = 0; ts_buf[0] = 0; } tap_key = 0; satset_draw(); return; }
 		if (sat_view >= 0) {
 			int pg = k == K_UP ? (sat_page + SP_N - 1) % SP_N : k == K_DOWN ? (sat_page + 1) % SP_N : k >= K_1 && k <= K_3 ? k - K_1 : -1;
 			if (k == K_OK) { sat_start(sat_view); sat_detail(0); }
@@ -3031,11 +3128,11 @@ static int32_t nth_sunday(int y, int m, int n)		// n = 1..4, or 5 for the last S
 	while (sun + 7 < next) sun += 7;
 	return sun;
 }
-static void local_time(void)
+static void local_time_of(int y, int mo, int d, int h, int mi)	// the local clock and date from a UTC time
 {
-	int z = settings[SET_TZ].v, y = 2000 + gps.year;
-	int32_t day = days_from_civil(y, gps.month ? gps.month : 1, gps.day ? gps.day : 1);
-	int32_t utc = day * 1440 + gps.hour * 60 + gps.minute;	// minutes since 2000, UTC
+	int z = settings[SET_TZ].v;
+	int32_t day = days_from_civil(y, mo ? mo : 1, d ? d : 1);
+	int32_t utc = day * 1440 + h * 60 + mi;	// minutes since 2000, UTC
 	int dst = 0;
 	if (tz_dst[z] == 1) {		// US: 2:00 local, 2nd Sunday of March to 1st Sunday of November
 		int32_t on = nth_sunday(y, 3, 2) * 1440 + 120 - tz_hours[z] * 60;
@@ -3052,6 +3149,15 @@ static void local_time(void)
 	rv.hour = (uint8_t)(mins / 60);
 	rv.minute = (uint8_t)(mins % 60);
 	lt_day = (uint8_t)dd; lt_month = (uint8_t)mm; lt_year = (uint8_t)(yy - 2000); lt_dst = (uint8_t)dst;
+}
+static void local_time(void) { local_time_of(2000 + gps.year, gps.month, gps.day, gps.hour, gps.minute); }
+static void local_time_jd(double jd)		// from the satellite clock: the GPS time, or the counted clock behind it
+{
+	double since = jd - 2451544.5;			// days since 2000-01-01 00:00 UTC
+	int32_t d = (int32_t)since; if (since < 0 && (double)d != since) d--;
+	int mins = (int)((since - d) * 1440.0 + 1e-4); if (mins > 1439) mins = 1439;
+	int yy, mm, dd; civil_from_days(d, &yy, &mm, &dd);
+	local_time_of(yy, mm, dd, mins / 60, mins % 60);
 }
 
 // A new text with the Text app closed: an iPhone-style banner across the top, as the UV-32 shows it (the
@@ -3168,8 +3274,8 @@ void ui_tick(uint32_t ms)
 		if (!toast_ms) ui_redraw();
 	}
 	sec_acc += ms; satclk_tick(ms); sat_follow_tick(ms);
-	if (gps.have_time) { local_time(); if (!time_known) { time_known = 1; last_minute = 255; } }
-	else if (sec_acc >= 60000) { sec_acc -= 60000; if (++rv.minute == 60) { rv.minute = 0; rv.hour = (uint8_t)((rv.hour + 1) % 24); } }
+	{ double sj; if (satclk_jd(&sj)) { local_time_jd(sj); if (!time_known) { time_known = 1; last_minute = 255; } } }	// GPS time, else the counted clock
+	if (!time_known && sec_acc >= 60000) { sec_acc -= 60000; if (++rv.minute == 60) { rv.minute = 0; rv.hour = (uint8_t)((rv.hour + 1) % 24); } }
 	if (sec_acc >= 60000) sec_acc = 0;
 	if (rv.minute != last_minute || rv.battery != last_batt) {
 		last_minute = rv.minute; last_batt = rv.battery;

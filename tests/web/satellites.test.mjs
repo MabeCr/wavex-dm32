@@ -154,3 +154,73 @@ test('turning the dial stops it', async () => {
 	assert.equal(keyed(), txhz, 'its transmit frequency is left as it was, not moved on with the satellite');
 	assert.equal(r.x.tunes(1), q);
 });
+
+// ---- typing a place and a time ----
+const type = (r, ...ks) => r.keys(...ks);
+test('a grid square is typed with the phone-style keys and saved as the place', async () => {
+	const r = await radio();
+	r.x.open(SAT); r.tick(100);
+	r.keys('STAR');
+	// F N 2 0: 3 = D E F (three presses), 6 = M N O (two), then the digit 2 is the fourth press of 2 (A B C 2); a pause between keys
+	r.keys('3', '3', '3'); r.tick(1300);
+	r.keys('6', '6'); r.tick(1300);
+	r.keys('2', '2', '2', '2'); r.tick(1300);
+	r.keys('0'); r.tick(100);
+	look(r, 'place typed grid');
+	r.keys('OK');
+	assert.equal(r.x.sat_src() >> 4, 2, 'the typed place is the place now');
+	r.x.sat_time(2026, 12, 6, 16, 30, 0); r.tick(40000);
+	assert.ok(r.x.sat_pass(0, 0, 0) > 0);
+});
+test('a latitude and longitude are typed as digits', async () => {
+	const r = await radio();
+	r.x.open(SAT); r.tick(100);
+	r.keys('STAR', 'P2');
+	for (const k of ['4', '0', 'STAR', '7', '1', '2', '8']) r.keys(k);
+	r.keys('DOWN');
+	for (const k of ['HASH', '7', '4', 'STAR', '0', '0', '6']) r.keys(k);
+	look(r, 'place typed latlon');
+	r.keys('OK');
+	assert.equal(r.x.sat_src() >> 4, 2);
+	r.x.sat_time(2026, 12, 6, 16, 30, 0); r.tick(40000);
+	assert.ok(r.x.sat_pass(0, 0, 0) > 0, 'passes are worked out for it');
+	assert.ok(Math.abs(r.x.sat_pass(0, 0, 0) - jd(2026, 12, 6, 16, 39)) * 1440 < 3, 'the same ones as for New York');
+});
+test('a place that makes no sense is refused, and Back leaves without saving', async () => {
+	const r = await radio();
+	r.x.open(SAT); r.tick(100);
+	r.keys('STAR', 'P2', '9', '5', 'DOWN', '2', '0', '0', 'OK');
+	assert.equal(r.x.sat_src() >> 4, 0, '95 degrees north is not a place');
+	r.keys('BACK', 'BACK', 'BACK', 'BACK', 'BACK', 'BACK', 'BACK', 'BACK');
+	assert.equal(r.x.sat_src() >> 4, 0);
+});
+test('a typed time starts the counted clock; P1 forgets a typed place', async () => {
+	const r = await radio();
+	r.x.open(SAT); r.tick(100);
+	r.keys('HASH');
+	for (const k of ['2', '0', '2', '6', '1', '2', '0', '6', '1', '6', '3', '0']) r.keys(k);
+	look(r, 'time typed');
+	r.keys('OK');
+	assert.equal(r.x.sat_src() & 15, 1);
+	assert.ok(Math.abs(r.x.sat_jd() - jd(2026, 12, 6, 16, 30, 0)) * 86400 < 2);
+	r.keys('HASH', '1', '2', 'OK');
+	assert.ok(Math.abs(r.x.sat_jd() - jd(2026, 12, 6, 16, 30, 0)) * 86400 < 2, 'a short entry is refused: the clock is as it was');
+	r.x.sat_place(4071280, -7400600);
+	assert.equal(r.x.sat_src() >> 4, 2);
+	r.keys('BACK', 'BACK', 'BACK', 'STAR', 'P1');
+	assert.equal(r.x.sat_src() >> 4, 0, 'forgotten');
+});
+
+test('the status bar clock follows the counted clock when the GPS has not given a time', async () => {
+	const gps = await radio();
+	gps.x.gps_at(2026, 12, 6, 16, 30, 0); gps.tick(1200);
+	const typed = await radio();
+	const none = region(typed.fb(), 0, 22, 0, 120);
+	typed.x.sat_time(2026, 12, 6, 16, 29, 50); typed.tick(1200);
+	const TIME = [0, 22, 0, 120];				// the clock, left of the GPS and battery icons
+	assert.notEqual(region(typed.fb(), ...TIME), none, 'a clock where there was "--:--"');
+	typed.tick(10000);
+	assert.equal(region(typed.fb(), ...TIME), region(gps.fb(), ...TIME), 'the same local time as the GPS gives (16:30 UTC)');
+	typed.tick(60000);
+	assert.notEqual(region(typed.fb(), ...TIME), region(gps.fb(), ...TIME), 'and it counts on');
+});
