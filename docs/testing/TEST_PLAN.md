@@ -8,7 +8,7 @@
 
 - Each test has **Steps** (what to press) and **Expect** (what you should see). If what you see is different, that is a **Fail**: write down what you saw instead. A photo of the screen helps.
 - "Press" means a short press. "Hold" means a press of about one second.
-- Keys: `0`-`9`, `*`, `#` are the number keys. **OK** and **Back** are the round middle key and the back key. **Up** and **Down** are the arrows. **P1** and **P2** are the programmable side keys under the PTT. **PTT** is the transmit key.
+- Keys: `0`-`9`, `*`, `#` are the number keys. **OK** and **Back** are the round middle key and the back key. **Up** and **Down** are the arrows. **P1** is the left key and **P2** the right key (the ones that move left and right through the Home tiles). **SK1** is the upper side button under PTT and **SK2** the lower one. **PTT** is the transmit key.
 - Menus: Settings are grouped. "Settings > DMR & digital > APRS on" means open **Settings**, open the group named **DMR & digital**, then the row named **APRS on**. Apps (such as **SAT**) are in the app grid on the Home screen.
 - Do the tests in order the first time. Some later tests use a setting from an earlier one. Each test says when to put things back.
 - Sections marked **needs a second radio** or **needs a phone** cannot be done with the radio alone. Skip them and mark "Skipped" if you do not have the equipment.
@@ -270,7 +270,7 @@ If all your elements are fresh, you will not see the orange. You can see it by s
 | 11.2 | In a list, turn the radio upside down and press the key at the top (now closest to the top of the screen, which is the one printed as Down). | The selection moves **up** the screen, the direction you expect. | |
 | 11.3 | Open a few screens: Home, an app, the SAT sky plot, a keypad screen. | All look right, all text readable. | |
 | 11.4 | Power-cycle the radio. | It starts flipped (the setting is kept). | |
-| 11.5 | Optional: **Settings > Keys**, give a side key the **Flip screen** action. Press that key. | The screen flips each time. | |
+| 11.5 | Optional: **Settings > Keys**, give SK1 or SK2 (held or short, as the menu offers) the **Flip screen** action. Press that key. | The screen flips each time. | |
 | 11.6 | Set **Flip screen** to **Off** (you may need to turn the radio over). | The picture is the right way up again. | |
 
 If the flipped picture is **mirrored** (letters backwards) or shifted, that is a bug: write down what you see. The firmware guesses at the display chip's setting for this, and this is the first time it is tried.
