@@ -326,3 +326,88 @@ test('letting go of PTT during the carrier ends it, and the repeater is not coun
 	assert.equal(r.x.tx(), 0, 'and it is not keyed again');
 	look(r, 'arming cut short');		// not armed: the repeater did not hear its 2 s
 });
+
+// ---- alerts: a chime a few minutes before a marked pass (the ISS rises 16:39, 18:17, 19:53, 21:31 UTC over New York) ----
+import { K } from './harness.mjs';
+const names = fs.readFileSync(new URL('../../src/ui.c', import.meta.url), 'utf8').match(/enum \{ SET_MODE,[^}]*\}/s)[0].replace(/enum \{|\}/g, '').split(',').map((s) => s.trim());
+const ALARM = names.indexOf('SET_SATALARM');
+const passesPage = (r) => { r.keys('OK'); r.tick(300); r.keys('3'); r.tick(500); };	// ISS, then its Passes page
+const minutes = (r, m) => { for (let i = 0; i < m * 60; i++) r.tick(1000); };
+
+test('with nothing marked there is no alarm, whatever Pass alarm says', async () => {
+	const r = await sat(16, 30, 15);
+	r.setting(ALARM, 1);
+	minutes(r, 12);
+	assert.equal(r.x.alarms(), 0, 'the 16:39 pass came and nothing chimed');
+});
+
+test('a marked pass chimes once, 5 or 10 minutes before it rises, and only that pass', async () => {
+	const r = await sat(16, 30, 15);
+	r.setting(ALARM, 1);
+	passesPage(r);
+	r.keys('5'); r.tick(300);				// the first pass
+	minutes(r, 3); assert.equal(r.x.alarms(), 0, '16:34 is not here yet');
+	minutes(r, 2); assert.equal(r.x.alarms(), 1, '5 minutes before 16:39');
+	minutes(r, 10); assert.equal(r.x.alarms(), 1, 'once, and the unmarked pass at 18:17 stays quiet');
+	const q = await sat(16, 30, 15);
+	q.setting(ALARM, 2);
+	passesPage(q); q.keys('5'); q.tick(300);
+	minutes(q, 1); assert.equal(q.x.alarms(), 1, '10 minutes before is 16:29 and it is 16:31: due as soon as it is marked');
+});
+
+test('Pass alarm off keeps a marked pass quiet', async () => {
+	const r = await sat(16, 30, 15);
+	r.setting(ALARM, 0);
+	passesPage(r); r.keys('5'); r.tick(300);
+	minutes(r, 12);
+	assert.equal(r.x.alarms(), 0);
+});
+
+test('9 marks the satellite for every pass; 9 again takes it off; a marked pass can be unmarked with its key', async () => {
+	const r = await sat(16, 30, 15);
+	r.setting(ALARM, 1);
+	passesPage(r);
+	r.keys('5'); r.tick(300); r.keys('5'); r.tick(300);	// marked and unmarked again
+	r.keys('9'); r.tick(300);
+	minutes(r, 6); assert.equal(r.x.alarms(), 1, '16:39');
+	minutes(r, 100); assert.equal(r.x.alarms(), 2, '18:17 too, without being marked');
+	r.keys('9'); r.tick(300);
+	minutes(r, 96); assert.equal(r.x.alarms(), 2, 'off again: 19:53 is quiet');
+});
+
+test('the Passes page shows which passes will alert', async () => {
+	const r = await sat(16, 30, 15);
+	r.setting(ALARM, 1);
+	passesPage(r);
+	const plain = look(r, 'passes plain');
+	r.keys('6'); r.tick(300);
+	const one = look(r, 'passes second marked');
+	assert.notEqual(one, plain);
+	r.keys('6'); r.tick(300);
+	assert.equal(look(r, 'passes plain'), plain, 'unmarked again');
+	r.keys('9'); r.tick(300);
+	const all = look(r, 'passes every pass');
+	assert.notEqual(all, plain); assert.notEqual(all, one);
+});
+
+test('a low pass (under 10 degrees) of an every-pass satellite is skipped, unless that pass is marked itself', async () => {
+	const r = await sat(16, 30, 15);
+	r.setting(ALARM, 1);
+	minutes(r, 3);
+	let low = null;
+	for (let i = 0; i < r.x.sat_n() && !low; i++) for (let k = 0; k < 4; k++) if (r.x.sat_pass(i, k, 3) === 2 && r.x.sat_pass(i, k, 0) > 0 && r.x.sat_pass(i, k, 2) < 10) { low = { i, k, rise: r.x.sat_pass(i, k, 0) }; break; }
+	assert.ok(low, 'one of the satellites has a low pass in the next day and a half');
+	r.keys('BACK'); r.tick(100); r.x.open(SAT); r.tick(300);
+	for (let i = 0; i < low.i; i++) r.keys('DOWN');
+	passesPage(r); r.keys('9'); r.tick(300);
+	const at = low.rise - 4 / 1440;				// four minutes before it rises: inside the 5 minute lead
+	let n = Math.floor(at + 0.5) , rest = (at + 0.5 - n) * 24, h = Math.floor(rest), mi = Math.floor((rest - h) * 60), s = Math.floor(((rest - h) * 60 - mi) * 60);
+	// Julian date to calendar date
+	let a = n + 32044, b = Math.floor((4 * a + 3) / 146097), c = a - Math.floor(146097 * b / 4), d = Math.floor((4 * c + 3) / 1461), e = c - Math.floor(1461 * d / 4), m = Math.floor((5 * e + 2) / 153);
+	r.x.sat_time(100 * b + d - 4800 + Math.floor(m / 10), m + 3 - 12 * Math.floor(m / 10), e - Math.floor((153 * m + 2) / 5) + 1, h, mi, s);
+	const before = r.x.alarms();
+	minutes(r, 1);
+	assert.equal(r.x.alarms(), before, 'a low pass: not even with the satellite on every pass');
+	r.keys('5', '6', '7', '8'); r.tick(300);
+	assert.equal(r.x.alarms() > before, true, 'marked on its own it chimes');
+});

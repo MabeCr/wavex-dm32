@@ -90,6 +90,8 @@ __attribute__((export_name("sat_time"))) void web_sat_time(int y, int mo, int d,
 __attribute__((export_name("sat_place"))) void web_sat_place(int la, int lo) { satloc_set_typed(la, lo); sats_reset(); }	// a typed place, 1e-5 degrees
 __attribute__((export_name("sat_src"))) int web_sat_src(void) { double j, a, b; return satclk_jd(&j) | satloc_get(&a, &b) << 4; }	// clock source | place source << 4
 __attribute__((export_name("sat_jd"))) double web_sat_jd(void) { double j = 0; satclk_jd(&j); return j; }
+int ui_alarm_count(void);
+__attribute__((export_name("alarms"))) int web_alarms(void) { return ui_alarm_count(); }
 __attribute__((export_name("sat_n"))) int web_sat_n(void) { return nsats; }
 // field: 0 rise (Julian date), 1 set, 2 peak elevation, 3 state of the first pass
 __attribute__((export_name("sat_pass"))) double web_sat_pass(int i, int k, int f) { const pass_t *p = &plist[i][k]; return f == 0 ? p->rise_jd : f == 1 ? p->set_jd : f == 2 ? p->max_el : plist[i][0].state; }

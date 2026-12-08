@@ -457,23 +457,28 @@ static void sleep11_tick(uint32_t ms)
 }
 int ui_sleep_due(void) { return sleep_left_ms == 1; }
 
-// ---- the satellite pass alarm: a chime and a note this long before a pass begins ----
-static double pa_said[MAXSATS];
+// ---- the satellite pass alarm: a chime and a note this long before a marked pass begins ----
+// A pass is marked on the Passes page (5-8), or its satellite for every pass (9); Settings > Pass alarm is how long before.
+static int alarm_n;			// how many alarms have sounded (the web test reads it)
+int ui_alarm_count(void) { return alarm_n; }
 static void pass_alarm_tick(uint32_t ms)
 {
 	static uint32_t t;
 	if (!settings[SET_SATALARM].v || !sat_ready() || (t += ms) < 200) return;
 	t = 0;
 	if (!(screen == S_APP && app_id == A_SAT)) sats_step(jd_now(), obs_lat(), obs_lon(), 1);
-	double now = jd_now(), lead = (settings[SET_SATALARM].v == 1 ? 5.0 : 10.0) / 1440.0;
-	for (int i = 0; i < NSATS; i++) {
-		double r = plist[i][0].rise_jd;
-		if (r > now && r - now <= lead && pa_said[i] != r && plist[i][0].max_el >= 10.0) {
-			pa_said[i] = r;
-			char t2[32], *p = put_s(t2, satdefs[i].name); p = put_s(p, " pass in "); put_u(p, (uint32_t)((r - now) * 1440.0 + 0.5), 1, ' '); p = t2 + strlen(t2); put_s(p, " min");
-			backlight(1); toast(t2); beep_tone(880, 120); beep_tone(0, 60); beep_tone(1175, 160); beep_done();
+	double now = jd_now(), now_s = (now - 2440587.5) * 86400.0;
+	uint32_t lead_s = settings[SET_SATALARM].v == 1 ? 300 : 600;
+	for (int i = 0; i < NSATS; i++)
+		for (int k = 0; k < SAT_NP && plist[i][k].set_jd; k++) {
+			const pass_t *ps = &plist[i][k];
+			uint32_t nr = sat_norad(i), aos = pass_aos(ps);
+			if (ps->max_el < 10.0 && !satalert_marked(&sat_al, nr, aos)) continue;	// a low pass of an every-pass satellite is skipped
+			if (!satalert_due(&sat_al, now_s, lead_s, nr, aos)) continue;
+			char t2[32], *p = put_s(t2, satdefs[i].name); p = put_s(p, " pass in "); put_u(p, (uint32_t)((ps->rise_jd - now) * 1440.0 + 0.5), 1, ' '); p = t2 + strlen(t2); put_s(p, " min");
+			alarm_n++; backlight(1); toast(t2); beep_tone(880, 120); beep_tone(0, 60); beep_tone(1175, 160); beep_done();
+			return;
 		}
-	}
 }
 
 // ---- Tools > GPS track ----

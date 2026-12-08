@@ -11,6 +11,7 @@
 #include "../src/satfollow.h"
 #include "../src/satsig.h"
 #include "../src/satarm.h"
+#include "../src/satalert.h"
 uint32_t doppler(uint32_t hz, double rate_kms, int uplink);
 gps_t gps; saved_t saved;
 void settings_dirty(void) {}
@@ -232,9 +233,51 @@ static void arm_tests(void)
 	o = satarm_poll(&a, 0x00000800u); CHECK(!o.key && a.state == SATARM_ARMED && o.armed_left_s == 599);
 }
 
+static void alert_tests(void)
+{
+	satalert_t a; satalert_init(&a);
+	const uint32_t SO = 27607, ISS = 25544, AOS = 1000000;
+	CHECK(satalert_norad("1 27607U 02058C   26001.5  .0000") == 27607);	// the number out of an element line
+	CHECK(satalert_norad("1  7530U 74089B   26001.5") == 7530);
+	CHECK(satalert_norad("2 27607") == 0 && satalert_norad("1 2x607U") == 0 && satalert_norad(0) == 0);
+	CHECK(!satalert_due(&a, AOS - 100, 300, SO, AOS));			// nothing marked: no alert
+	CHECK(satalert_toggle(&a, SO, AOS) && satalert_marked(&a, SO, AOS));	// a marked pass
+	CHECK(satalert_marked(&a, SO, AOS + 599) && !satalert_marked(&a, SO, AOS + 601) && !satalert_marked(&a, ISS, AOS));	// the same pass, moved by a new element set
+	CHECK(!satalert_due(&a, AOS - 301, 300, SO, AOS));			// too early: the lead is 300 s
+	CHECK(!satalert_due(&a, AOS - 100, 0, SO, AOS));			// alerts off
+	CHECK(!satalert_due(&a, AOS + 1, 300, SO, AOS));			// already risen
+	CHECK(satalert_due(&a, AOS - 300, 300, SO, AOS));			// due, once
+	CHECK(!satalert_due(&a, AOS - 200, 300, SO, AOS));
+	CHECK(!satalert_marked(&a, SO, AOS));					// and the single mark is gone
+	CHECK(satalert_toggle(&a, SO, AOS) && !satalert_toggle(&a, SO, AOS) && !satalert_marked(&a, SO, AOS));	// a mark toggles off
+	CHECK(satalert_toggle_always(&a, SO) && satalert_is_always(&a, SO) && !satalert_is_always(&a, ISS));
+	CHECK(!satalert_due(&a, AOS - 200, 300, ISS, AOS + 5));		// another satellite: not marked
+	CHECK(!satalert_due(&a, AOS - 200, 300, SO, AOS + 5));			// the pass already alerted on, moved a few seconds: not again
+	CHECK(satalert_due(&a, AOS + 5000 - 200, 300, SO, AOS + 5000));	// but the next pass is, for an every-pass satellite
+	CHECK(!satalert_toggle_always(&a, SO) && !satalert_is_always(&a, SO));	// off again
+	for (uint32_t i = 0; i < SATALERT_ALWAYS; i++) CHECK(satalert_toggle_always(&a, 100 + i));	// the list fills ...
+	CHECK(!satalert_toggle_always(&a, 999) && !satalert_is_always(&a, 999));	// ... and refuses an eleventh
+	satalert_init(&a);								// all marks taken: the earliest goes
+	for (uint32_t i = 0; i < SATALERT_MARKS; i++) CHECK(satalert_toggle(&a, 100 + i, 100000 + 10000 * (3 - i)));
+	CHECK(satalert_toggle(&a, 500, 200000));
+	CHECK(!satalert_marked(&a, 103, 100000) && satalert_marked(&a, 102, 110000) && satalert_marked(&a, 500, 200000));
+	satalert_init(&a);								// the done list forgets the oldest after four
+	satalert_toggle_always(&a, SO);
+	for (uint32_t i = 0; i < SATALERT_DONE; i++) CHECK(satalert_due(&a, 100000 * i + 10, 100, SO, 100000 * i + 50));
+	CHECK(satalert_due(&a, 10, 100, SO, 50) == 0);				// still remembered
+	CHECK(satalert_due(&a, 400000 + 10, 100, SO, 400000 + 50));		// a fifth pass pushes the first out
+	CHECK(satalert_due(&a, 10, 100, SO, 50));
+	satalert_init(&a); satalert_toggle_always(&a, SO); satalert_toggle_always(&a, ISS);	// the settings' bytes
+	uint8_t b[SATALERT_ALWAYS * 4]; satalert_save(&a, b);
+	satalert_t c; satalert_init(&c); satalert_load(&c, b);
+	CHECK(satalert_is_always(&c, SO) && satalert_is_always(&c, ISS) && !satalert_is_always(&c, 1));
+	memset(b, 0xFF, sizeof b); satalert_load(&c, b);				// erased flash: nothing is marked
+	CHECK(!satalert_is_always(&c, SO) && !satalert_is_always(&c, 0xFFFFFFFFu));
+}
+
 int main(void)
 {
-	clock_tests(); loc_tests(); pass_tests(); follow_tests(); sig_tests(); arm_tests();
+	clock_tests(); loc_tests(); pass_tests(); follow_tests(); sig_tests(); arm_tests(); alert_tests();
 	printf(bad ? "sat_test: %d FAILED\n" : "sat_test: all passed\n", bad);
 	return bad != 0;
 }

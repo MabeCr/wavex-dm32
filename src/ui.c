@@ -30,6 +30,7 @@
 #include "satfollow.h"
 #include "satsig.h"
 #include "satarm.h"
+#include "satalert.h"
 #include "satloc.h"
 #include "codec.h"
 #include "dmr.h"
@@ -2098,6 +2099,28 @@ static void sat_page_chart(void)
 	gfx_text_c(&f_tiny, SK_CX, 228, t, C_DIM, C_CARD);
 }
 
+static satalert_t sat_al;			// the passes marked, and the satellites marked for every pass (kept in saved.x[140..179])
+#define AL_X 140
+static uint32_t sat_norad(int i) { return satalert_norad(satdefs[i].l1); }
+static uint32_t pass_aos(const pass_t *ps) { return (uint32_t)((ps->rise_jd - 2440587.5) * 86400.0 + 0.5); }
+static void sat_al_load(void) { satalert_init(&sat_al); satalert_load(&sat_al, &saved.x[AL_X]); }
+static void sat_al_store(void) { satalert_save(&sat_al, &saved.x[AL_X]); settings_dirty(); }
+static void sat_al_key(int k)		// on the Passes page: 5-8 mark a pass, 9 marks the satellite for every pass
+{
+	uint32_t nr = sat_norad(sat_view);
+	if (!nr) { toast("No alerts for this one"); return; }
+	if (k == K_9) {
+		int on = satalert_toggle_always(&sat_al, nr);
+		if (!on && satalert_is_always(&sat_al, nr)) { toast("Alert list full"); return; }
+		sat_al_store();
+		toast(on ? "Alert on every pass" : "No alert on every pass");
+	} else {
+		const pass_t *ps = &plist[sat_view][k - K_5];
+		if (!ps->set_jd) return;
+		toast(satalert_toggle(&sat_al, nr, pass_aos(ps)) ? "Alert on this pass" : "Alert off for this pass");
+	}
+	if (!settings[SET_SATALARM].v) toast("Turn on Settings > Pass alarm");
+}
 static void sat_page_passes(void)
 {
 	char t[40], *p;
@@ -2116,6 +2139,7 @@ static void sat_page_passes(void)
 		gfx_text(&f_tiny, 16, y + 20, t, C_DIM, C_CARD);
 		p = put_s(t, compass(ps->rise_az)); p = put_s(p, " > "); put_s(p, compass(ps->set_az));
 		gfx_text_r(&f_small, 204, y, t, c, C_CARD);
+		if (!on && (satalert_marked(&sat_al, sat_norad(sat_view), pass_aos(ps)) || (satalert_is_always(&sat_al, sat_norad(sat_view)) && !low))) gfx_text_r(&f_tiny, 204, y + 20, "ALERT", C_ORANGE, C_CARD);
 		n++;
 	}
 	if (!n) gfx_text_c(&f_small, SAFE_W / 2, 120, plist[sat_view][0].state == 3 ? "No pass in a day and a half" : "Working it out...", C_DIM, C_CARD);
@@ -2126,7 +2150,7 @@ static void sat_detail(int full)
 	if (full) {
 		app_title(d->name);
 		gfx_round(CARD_X, 52, CARD_W, 214, 14, C_CARD, C_BG);
-		gfx_text_c(&f_tiny, SAFE_W / 2, 270, sat_page == SP_SKY ? "Up/Down: page   OK: tune" : "Up/Down or 1-4: page   OK: tune", C_DIM, C_BG);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 270, sat_page == SP_SKY ? "Up/Down: page   OK: tune" : sat_page == SP_PASSES ? (satalert_is_always(&sat_al, sat_norad(sat_view)) ? "5-8: alert on a pass   9: every pass (on)" : "5-8: alert on a pass   9: every pass") : "Up/Down or 1-4: page   OK: tune", C_DIM, C_BG);
 	}
 	if (!sat_ready()) { gfx_text_c(&f_small, SAFE_W / 2, 120, "Needs a GPS fix once", C_DIM, C_CARD); return; }
 	look_t L;
@@ -2836,6 +2860,7 @@ static void app_key(int k)
 			int pg = k == K_UP ? (sat_page + SP_N - 1) % SP_N : k == K_DOWN ? (sat_page + 1) % SP_N : k >= K_1 && k <= K_4 ? k - K_1 : -1;
 			if (k == K_OK) { sat_start(sat_view); sat_detail(0); }
 			else if (k == K_5 && sat_page == SP_TRACK) { sat_arm_key(); sat_detail(0); }
+			else if (sat_page == SP_PASSES && k >= K_5 && k <= K_9) { sat_al_key(k); sat_detail(1); }
 			else if (pg >= 0) { sat_page = pg; sat_detail(1); }
 			return;
 		}
@@ -2979,7 +3004,7 @@ void ui_init(void)
 	rv.ts = 1; rv.cc = 1; rv.tg = 91; strcpy(rv.tg_name, "WORLDWIDE");
 	settings_restore();
 	ui_crypt_apply();
-	sats_init();
+	sats_init(); sat_al_load();
 	fm_khz = saved.fm_khz >= 65000 && saved.fm_khz <= 108000 ? saved.fm_khz : 97300;
 	{ uint32_t sys[4]; int n = 0;			// P25 trunking: the systems to scan
 	  for (int i = 0; i < 4; i++) { uint32_t h = 0; for (int b = 0; b < 4; b++) h = h << 8 | saved.x[4 + 4 * i + b]; if (h) sys[n++] = h; }
