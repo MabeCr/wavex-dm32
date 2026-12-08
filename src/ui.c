@@ -24,6 +24,7 @@
 #include "aprs.h"
 #include "pocsag.h"
 #include "sats.h"
+#include "vote.h"
 #include "codec.h"
 #include "dmr.h"
 #include "iddb.h"
@@ -47,7 +48,7 @@ radio_view_t rv;
 enum { S_HOME, S_APPS, S_SETTINGS, S_ABOUT, S_APP, S_PIN };
 enum { A_P25, A_SCOPE, A_SCAN, A_CONTACTS, A_ZONES, A_CHANNELS, A_RECENT, A_APRS, A_SAT, A_WEATHER, A_REPEAT,
        A_FM, A_PAGER, A_DUAL, A_CLOCK, A_TOOLS, A_TEXT, A_GPS, A_KEYTEST, A_RADIOCHK, A_SIGNALS, A_HUNT, A_GAME, A_RSSI, A_TONE, A_MORSE, A_CALL, A_REF, A_LIGHT, A_CB, A_CLONE, A_SMETER, A_WAYPT, A_DTMF, A_WIRESX, A_NET,
-       A_CHEDIT, A_FIND, A_VOR, A_FCOUNT, A_TRACKAPP, A_WXALERT, A_NUMENT, A_NONE };
+       A_CHEDIT, A_FIND, A_VOR, A_FCOUNT, A_TRACKAPP, A_WXALERT, A_NUMENT, A_VOTEOPT, A_NONE };
 static int set_grp = -1, set_grp_i;
 static int screen, app_i, set_i, set_top, app_id = A_NONE, tool_i, page_last = -1;
 static uint32_t toast_ms, sw_ms, sw_run, idle_key_ms;
@@ -98,7 +99,7 @@ static color_t mode_color(int m) { static const color_t c[] = { C_GREEN, C_BLUE,
 static uint8_t lt_day, lt_month, lt_year, lt_dst, time_known;
 static char last_name[17];
 static uint32_t last_hz;
-static uint8_t last_scan, last_dual, last_tx;
+static uint8_t last_scan, last_dual, last_tx, last_vote;
 static uint32_t last_src, last_tg;	// local date from the GPS (see local_time)
 
 // ---- settings (declared early: other screens read them) ----
@@ -443,9 +444,10 @@ static void home_pills(void)
 {
 	char t[12], *p;
 	gfx_fill(10, CHIP_Y, 204, 28, C_CARD);
-	if (rv.scan) put_s(t, "SCAN");
+	if (rv.vote) { p = put_s(t, "VOTE "); p = put_u(p, rv.vote_i, 1, ' '); *p++ = '/'; put_u(p, rv.vote_n, 1, ' '); }
+	else if (rv.scan) put_s(t, "SCAN");
 	else if (rv.ch) { p = put_s(t, "CH "); put_u(p, rv.ch, 3, '0'); } else put_s(t, "VFO");
-	int x = pill(12, CHIP_Y, t, rv.scan ? C_RED : C_BLUE, C_CARD);
+	int x = pill(12, CHIP_Y, t, rv.vote ? C_TEAL : rv.scan ? C_RED : C_BLUE, C_CARD);
 	if (radio_monitoring()) put_s(t, "MON"); else { p = put_s(t, "SQ "); put_u(p, rv.sq, 1, '0'); }
 	x = pill(x, CHIP_Y, t, C_ORANGE, C_CARD);
 	x = pill_r(x, CHIP_Y, rv.am ? "AM" : mode_name(rv.mode), rv.am ? C_YELLOW : mode_color(rv.mode), C_CARD, 208);
@@ -1373,7 +1375,7 @@ static void channels_draw(void)
 		gfx_fill(16 + gfx_text_w(&f_med, ch_name) + 1, 130, 2, 20, C_BLUE);
 		gfx_text_c(&f_tiny, SAFE_W / 2, 180, "Letters on 2-9, 0 space", C_DIM, C_BG); gfx_text_c(&f_tiny, SAFE_W / 2, 196, "OK: save   Back: delete / leave", C_DIM, C_BG); return; }
 	list_draw(ch_title, ch_zone == ZONE_MEM ? (lst_n ? (dmr_offer[0] ? "8: save the shared channel" : "OK  *: del  #: name  0: share") : "Tools > Save VFO adds channels")
-		: zone_is_list(ch_zone) ? (lst_n ? "6 scan  * remove  2 8 move" : "4 on a channel adds it here")
+		: zone_is_list(ch_zone) ? (lst_n ? "6 scan  0 vote  * remove  2 8 move" : "4 on a channel adds it here")
 		: zone_is_mine(ch_zone) ? (lst_n ? "# edit  5 add  * del  6 scan  4 list" : "5: add a channel here") : "OK listen  1 find  6 scan  4 list");
 }
 static void zones_draw(void) { list_draw("Zones", "OK open  # new zone  * scan list"); }
@@ -2022,6 +2024,7 @@ static void app_draw(void)
 	case A_TRACKAPP: trackapp_draw(); return;
 	case A_WXALERT: wxalert_draw(); return;
 	case A_NUMENT: nument_draw(); return;
+	case A_VOTEOPT: voteopt_draw(); return;
 	}
 }
 
@@ -2088,6 +2091,7 @@ static void app_key(int k)
 	if (app_id == A_CALL) { call_key(k); return; }
 	if (app_id == A_WXALERT) { radio_wx_alert_dismiss(); screen = S_HOME; home_draw(); return; }
 	if (app_id == A_ZONES && pick_key(k)) return;
+	if (app_id == A_VOTEOPT && k == K_BACK) { voteopt_close(); return; }
 	if (app_id == A_CHEDIT) { ched_key(k); return; }
 	if (app_id == A_NUMENT) { nument_key(k); return; }
 	if (k == K_BACK && app_id == A_FIND && find_back()) return;
@@ -2187,6 +2191,7 @@ static void app_key(int k)
 	case A_WIRESX: wiresx_key(k); return;
 	case A_NET: net_key(k); return;
 	case A_FIND: find_key(k); return;
+	case A_VOTEOPT: voteopt_key(k); return;
 	case A_TRACKAPP: trackapp_key(k); return;
 	case A_FCOUNT: if (k == K_OK && fc_last) { rf_counter(0); radio_vfo(fc_last * 10u); screen = S_HOME; home_draw(); } return;
 	case A_VOR: return;
@@ -2976,7 +2981,7 @@ void ui_tick(uint32_t ms)
 			if (screen == S_HOME && !entry[0]) {
 				if (rv.level != last_level || rv.rx != last_rx) { home_meter(); home_info(); home_name(); }
 				{ static uint32_t dseq; if (rv.mode == 1 && (rv.src != last_src || rv.tg != last_tg || rv.rx != last_rx || dmr_call.seq != dseq)) { dseq = dmr_call.seq; home_side_b(); } }
-				if (strcmp(rv.name, last_name) || rv.hz != last_hz || rv.scan != last_scan || rv.dual != last_dual) {
+				if (strcmp(rv.name, last_name) || rv.hz != last_hz || rv.scan != last_scan || rv.vote_i != last_vote || rv.dual != last_dual) {
 					home_live(); if (rv.dual != last_dual) home_side_b();
 				}
 			}
@@ -2986,7 +2991,7 @@ void ui_tick(uint32_t ms)
 				last_tx = rv.tx;
 			}
 			last_level = rv.level; last_rx = rv.rx; last_src = rv.src; last_tg = rv.tg; strcpy(last_name, rv.name); last_hz = rv.hz;
-			last_scan = rv.scan; last_dual = rv.dual;
+			last_scan = rv.scan; last_vote = rv.vote_i; last_dual = rv.dual;
 		}
 		tap_ms += 100;
 		if (aprs_new() && screen == S_APP && app_id == A_APRS && !call_edit) { list_set(nstations, lst_i, aprs_row); lst_small = 1; aprs_draw(); }

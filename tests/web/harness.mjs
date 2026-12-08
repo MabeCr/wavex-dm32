@@ -81,6 +81,7 @@ export function writeStore(m, zones) {
 		m[e + 16] = member & 255; m[e + 17] = member >> 8; m[e + 18] = zn.ch.length; m[e + 19] = 0;
 		for (const c of zn.ch) {
 			const o = 3 * 4096 + 40 * rec; m.fill(0, o, o + 40); m.set(Buffer.from(c.name), o);
+			m[o + 27] = c.digital ?? 0;
 			for (let i = 0; i < 4; i++) { m[o + 14 + i] = (c.rx >>> (8 * i)) & 255; m[o + 18 + i] = (c.rx >>> (8 * i)) & 255; }
 			m[4096 + 2 * member] = rec & 255; m[4096 + 2 * member + 1] = rec >> 8; member++; rec++;
 		}

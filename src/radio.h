@@ -30,6 +30,9 @@ const chan_t *zone_chan(int z, int i);
 int radio_zone(void);
 int radio_index(void);
 int codeplug_found(void);
+int radio_vote_ok(int z);			// a scan list marked Vote, 2 to 16 sites
+int radio_voting(void);
+int radio_vote_site(int *n);		// the voted site (1-based, 0 none) and how many there are
 int zone_is_list(int z);			// one of your scan lists (a zone of links to channels in other zones)
 int zone_is_mine(int z);			// one of your own channel zones (1.1; editable on the radio)
 int zone_mine_index(int z);

@@ -3,7 +3,7 @@
 // weather alert screen, the sleep timer, the satellite pass alarm, Tools > GPS track, Freq counter and VOR ident.
 // Included by ui.c just before the key handling.
 
-static void slist_add_from(int z, int i);
+static void slist_add_from(int z, int i); static void voteopt_open(int z);
 static int light_home; static void home_live(void); static void ched_draw(void);
 
 // ---- key actions (Settings > Keys): what SK1, and SK1 / SK2 / P1 / P2 held, do ----
@@ -222,6 +222,7 @@ static int channels_key11(int k)	// 1: handled
 	if (k == K_6 && lst_n) {		// scan this zone (or this scan list) from its first channel
 		radio_select(ch_zone, 0); radio_scan(1); screen = S_HOME; home_draw(); home_live(); return 1;
 	}
+	if (k == K_0 && zone_is_list(ch_zone)) { voteopt_open(ch_zone); return 1; }
 	if (k == K_4 && lst_n && !zone_is_list(ch_zone)) { slist_add_from(ch_zone, lst_i); return 1; }
 	if (!mine) return 0;
 	if (k == K_HASH && lst_n) { ched_open(ch_zone, lst_i, zone_chan(ch_zone, lst_i)); return 1; }
@@ -251,6 +252,64 @@ static int channels_key11(int k)	// 1: handled
 	}
 	return 0;
 }
+// ---- vote scan: the options of a scan list (chans.h has the bytes) ----
+enum { VO_VOTE, VO_THR, VO_MARGIN, VO_PEEK, VO_TX, VO_N };
+static int vo_z; static uint8_t vo[3], vo_dirty;
+static int vo_thr(void) { return vo[1] ? (int8_t)vo[1] : VOTE_THR_DEFAULT; }
+static int vo_margin(void) { return vo[2] ? vo[2] : VOTE_MARGIN_DEFAULT; }
+static void vo_row(int i, char *a, char *b)
+{
+	static const char *const lab[VO_N] = { "Vote", "Threshold", "Margin", "Peek in calls", "Transmit" };
+	char *p;
+	put_s(a, lab[i]);
+	switch (i) {
+	case VO_VOTE: put_s(b, vo[0] & 1 ? "On" : "Off"); break;
+	case VO_THR: p = put_s(b, "-"); p = put_u(p, (uint32_t)-vo_thr(), 1, ' '); put_s(p, " dBm"); break;
+	case VO_MARGIN: p = put_u(b, (uint32_t)vo_margin(), 1, ' '); put_s(p, " dB"); break;
+	case VO_PEEK: put_s(b, vo[0] & 2 ? "Off" : "On"); break;
+	case VO_TX: if (vo[0] & 4) { strncpy(b, zone_chan(vo_z, vo[0] >> 4)->name, 11); b[11] = 0; } else put_s(b, "Voted site"); break;
+	}
+}
+static void voteopt_draw(void) { list_draw(zone_name(vo_z), "OK: change   Back: save"); }
+static void voteopt_open(int z)
+{
+	vo_z = z; vo_dirty = 0; chans_list_opts(zone_mine_index(z), vo);
+	open_app(A_VOTEOPT);
+	list_set(VO_N, 0, vo_row);
+	voteopt_draw();
+}
+static void voteopt_close(void)
+{
+	if (vo_dirty) { toast(chans_list_set_opts(zone_mine_index(vo_z), vo) ? "Saved" : "Not saved"); }
+	channels_open(vo_z); app_id = A_CHANNELS; channels_draw();
+}
+static void voteopt_key(int k)
+{
+	if (k == K_OK) {
+		static const uint8_t mar[] = { 2, 3, 4, 5, 6, 8, 10, 12, 15, 20 };
+		int n = zone_len(vo_z);
+		switch (lst_i) {
+		case VO_VOTE:
+			if (!(vo[0] & 1)) {			// turning it on: 2 to 16 sites, all of one mode (their signals then compare)
+				if (n < 2 || n > VOTE_MAX) { toast("Vote needs 2 to 16 sites"); return; }
+				for (int i = 1; i < n; i++) if (zone_chan(vo_z, i)->digital != zone_chan(vo_z, 0)->digital) { toast("Vote: one mode only"); return; }
+			}
+			vo[0] ^= 1; break;
+		case VO_THR: { int t = vo_thr() + 5; vo[1] = (uint8_t)(int8_t)(t > -50 ? -120 : t); break; }
+		case VO_MARGIN: { int m = vo_margin(), j = 0; while (j < (int)sizeof mar && mar[j] <= m) j++; vo[2] = j < (int)sizeof mar ? mar[j] : mar[0]; break; }
+		case VO_PEEK: vo[0] ^= 2; break;
+		case VO_TX: {				// the voted site, then each site in turn
+			int cur = vo[0] & 4 ? (vo[0] >> 4) + 1 : 0, nx = cur + 1;
+			vo[0] &= 3;
+			if (nx <= n && nx <= VOTE_MAX) vo[0] = (uint8_t)(vo[0] | 4 | ((nx - 1) << 4));
+			break;
+		}
+		}
+		vo_dirty = 1; list_row(lst_i); return;
+	}
+	if (list_key(k)) voteopt_draw();
+}
+
 // ---- scan lists: a zone of links to channels kept in your other zones ----
 static int pick_src_z = -1, pick_src_i, pick_n; static uint8_t pick_z[CH_ZONES];	// adding a channel: which list?
 static void pick_row(int i, char *a, char *b)

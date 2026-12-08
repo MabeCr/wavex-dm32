@@ -8,6 +8,7 @@
 #define MEMB (FLASH_CH + 4096u)
 #define RECS (FLASH_CH + 3u * 4096u)
 
+static int header_write(void);
 static struct { char name[17]; uint16_t first, n; uint8_t kind, opt[3]; } zl[CH_ZONES];	// kind: 1 a scan list; opt: its options
 static int nz;
 extern uint8_t port_sect[4096];	// one sector, for the writes (shared with the cable link's buffer)
@@ -48,6 +49,13 @@ void chans_load(void)
 int chans_zones(void) { return nz; }
 const char *chans_zone_name(int z) { return z >= 0 && z < nz ? zl[z].name : ""; }
 int chans_zone_is_list(int z) { return z >= 0 && z < nz && zl[z].kind; }
+void chans_list_opts(int z, uint8_t o[3]) { for (int i = 0; i < 3; i++) o[i] = z >= 0 && z < nz && zl[z].kind ? zl[z].opt[i] : 0; }
+int chans_list_set_opts(int z, const uint8_t o[3])
+{
+	if (z < 0 || z >= nz || !zl[z].kind) return 0;
+	for (int i = 0; i < 3; i++) zl[z].opt[i] = o[i];
+	return header_write();
+}
 int chans_zone_len(int z) { return z >= 0 && z < nz ? zl[z].n : 0; }
 int chans_rec_of(int z, int i)
 {

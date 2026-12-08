@@ -35,6 +35,7 @@ typedef struct {
 	uint8_t power;		// 0 low, 1 mid, 2 high
 	uint16_t tone;		// receive CTCSS, 0.1 Hz
 	uint8_t wide, am, scan, dual;	// dual: 1 on, 2 listening to B
+	uint8_t vote, vote_i, vote_n;	// vote scan (a scan list): on, the voted site (1-based), the sites
 } radio_view_t;
 
 extern radio_view_t rv;

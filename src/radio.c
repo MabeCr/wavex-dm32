@@ -32,6 +32,7 @@
 #include "dmr.h"
 #include "nxdn.h"
 #include "p25.h"
+#include "vote.h"
 
 // ---- WaveX's own channels (zone 0) ----
 #define W 1
@@ -268,6 +269,7 @@ const chan_t *zone_chan(int z, int i)
 
 // ---- what the radio is on ----
 static int vfo, zone, idx, mon, hold, scanning, dual;
+static vote_t vt; static int voting, vote_fixed_tx = -1;	// vote scan (below)
 static uint32_t vfo_hz = 146520000, step_hz = 12500, b_hz = 462562500;
 static uint8_t vfo_wide = 1;
 static uint16_t vfo_tone;
@@ -350,6 +352,7 @@ static void view(void)		// the home card
 	rv.wide = (uint8_t)radio_wide();
 	rv.am = (uint8_t)rf_is_am(rv.hz);
 	rv.scan = (uint8_t)scanning; rv.dual = (uint8_t)dual;
+	rv.vote = (uint8_t)voting; rv.vote_n = voting ? vt.n : 0; rv.vote_i = voting ? (uint8_t)(vote_cur(&vt) + 1) : 0;
 	strcpy(rv.b_name, b_name); rv.b_hz = b_hz; rv.b_mode = 0;
 	changed = 1;
 }
@@ -744,6 +747,7 @@ int radio_ptt(int down)
 		return 0;
 	}
 	if (txing) return 1;
+	if (voting) idx = vote_fixed_tx >= 0 ? vote_fixed_tx : vote_cur(&vt);	// transmit on the voted site (or the one chosen)
 	if (scanning) radio_scan(0);
 	if (busylock && rf.open) { why = "Channel busy"; return 0; }
 	if (vfo && vfo_ssb) { why = "SSB is receive only"; return 0; }
@@ -981,7 +985,46 @@ static void scan_next(void)
 	}
 	scan_peek();
 }
-void radio_scan(int on) { scanning = on; scan_ms = 0; scan_heard = 0; if (on) scan_peek(); else tune(); }
+// ---- vote scan: a scan list marked Vote is the sites of one system; the radio listens to the strongest (vote.c) ----
+// A list's options (chans.h): byte 0 bit 0 Vote, bit 1 no peeks in a call, bit 2 transmit on one fixed site (else the
+// voted one), bits 4-7 that site; byte 1 threshold dBm (0: -90); byte 2 margin dB (0: 6)
+int radio_voting(void) { return voting; }
+int radio_vote_site(int *n) { if (n) *n = voting ? vt.n : 0; return voting ? vote_cur(&vt) + 1 : 0; }
+static int member_call(void)		// the tuned member's own decoder has a call (an analog member: its squelch is open)
+{
+	switch (digital_now()) { case 1: return dmr_call.active; case 2: case 4: return nxdn.active; case 3: return p25.active; default: return rf.open; }
+}
+static void vote_do(vote_act_t a)
+{
+	if (a.act == VA_PROBE) { idx = a.m; scan_peek(); }
+	else if (a.act == VA_FULL) { idx = a.m; tune(); changed = 1; }
+	else if (a.act == VA_SAMPLE) {		// a quick look at another site, then back: a call loses a few frames, no more
+		uint32_t hz = zone_chan(zone, a.m)->rx, back = zone_chan(zone, vote_cur(&vt))->rx;
+		rf_quick_tune(hz); delay_ms(a.settle_ms);
+		int d = rf_level();
+		rf_quick_tune(back);
+		vote_do(vote_sample(&vt, d));
+	}
+}
+int radio_vote_ok(int z)		// 1: this scan list is a vote list that can run (2 to 16 sites)
+{
+	uint8_t o[3];
+	if (!zone_is_list(z)) return 0;
+	chans_list_opts(z - 3, o);
+	return (o[0] & 1) && zone_len(z) >= 2 && zone_len(z) <= VOTE_MAX;
+}
+void radio_scan(int on)
+{
+	scanning = on; scan_ms = 0; scan_heard = 0; voting = 0; vote_fixed_tx = -1;
+	if (on && !vfo && radio_vote_ok(zone)) {
+		uint8_t o[3]; chans_list_opts(zone - 3, o);
+		vote_cfg(&vt, zone_len(zone), (int8_t)o[1], o[2], !(o[0] & 2));
+		if (o[0] & 4) vote_fixed_tx = (o[0] >> 4) < vt.n ? o[0] >> 4 : 0;
+		voting = 1;
+		vote_do(vote_start(&vt, idx));
+	} else if (on) scan_peek(); else tune();
+	changed = 1;
+}
 
 // ---- dual watch: a look at side B every 300 ms while A is quiet ----
 static uint32_t dual_ms;
@@ -1378,6 +1421,10 @@ void radio_tick(uint32_t ms)
 	uint8_t rx = rf.open, lv = level_of(rf.dbm);
 	heard(rx, rf.dbm);
 	if (rx != rv.rx || lv != rv.level) { rv.rx = rx; rv.level = lv; changed = 1; }
+	if (scanning && voting) {
+		vote_do(vote_tick(&vt, dt, rf.open, member_call(), rf.dbm));
+		return;
+	}
 	if (scanning) {
 		// a signal stops the scan; it moves on 3 s after the signal ends, or after 80 ms on a quiet channel
 		// (a digital channel: its decoder takes over when found, and the signal level says when it has ended)

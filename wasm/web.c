@@ -53,6 +53,7 @@ __attribute__((export_name("hz"))) unsigned web_hz(void) { return rv.tx ? (rv.tx
 __attribute__((export_name("rx"))) int web_rx(void) { return rv.rx ? (rv.level ? rv.level : 1) : 0; }
 __attribute__((export_name("tx"))) int web_tx(void) { return rv.tx; }
 __attribute__((export_name("scanning"))) int web_scanning(void) { return radio_scanning(); }
+__attribute__((export_name("vote"))) int web_vote(void) { extern int radio_vote_site(int *); int n; return radio_vote_site(&n) | n << 8; }	// the voted site (1-based) | the sites << 8
 __attribute__((export_name("mode"))) int web_mode(void) { return rv.mode; }
 void sim_stations(int n); void sim_station(int i, uint32_t hz, int dbm);
 __attribute__((export_name("stations"))) void web_stations(int n) { sim_stations(n); }
