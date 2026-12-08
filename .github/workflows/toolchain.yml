@@ -6,6 +6,9 @@ name: Toolchain image
 
 on:
   workflow_dispatch:
+  push:  # also when its own inputs change (a branch's workflow can't be started by hand until it is on the default branch)
+    branches: ["claude/**"]
+    paths: ["tools/build-csky-gcc14.sh", "tools/docker/csky.Dockerfile", ".github/workflows/toolchain.yml"]
 
 permissions:
   contents: read
