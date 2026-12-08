@@ -25,6 +25,7 @@
 #include "pocsag.h"
 #include "sats.h"
 #include "vote.h"
+#include "heard.h"
 #include "codec.h"
 #include "dmr.h"
 #include "iddb.h"
@@ -579,10 +580,42 @@ static void who_line(char *t, int has, const char *name, uint32_t id)
 	if (has && name[0]) put_s(p, name); else { p = put_s(p, has ? "ID " : "From "); put_u(p, id, 1, ' '); }
 }
 
+// Heard lately: the last callers on this scan list or channel fill Home's lower card while nothing is being received.
+uint16_t heard_scope_now(void) { return rv.scan && zone_is_list(radio_zone()) ? HEARD_LIST_SCOPE(radio_zone()) : (uint16_t)rv.ch; }
+static void heard_poll(void)
+{
+	if (!rv.rx || rv.tx) return;
+	uint16_t sc = heard_scope_now(); int site = rv.vote ? rv.vote_i : 0;
+	switch (rv.mode) {
+	case 1: heard_note(sc, rv.src, rv.tg, rv.group, site, radio_dmr_id()); break;
+	case 2: if (p25.lc_ok) heard_note(sc, p25.src, p25.group ? p25.tg : p25.dst, p25.group, site, radio_dmr_id()); break;
+	case 3: case 4: if (nxdn.ids) heard_note(sc, nxdn.src, nxdn.dst, nxdn.group, site, saved.nxdn_id); break;
+	case 5: heard_note(sc, dpmr.id, 0, 0, site, radio_dmr_id()); break;
+	}
+}
+static int heard_card(void)		// 1 if it drew the card
+{
+	heard_t h[3];
+	if (rv.rx || rv.mode < 1 || rv.mode > 5) return 0;
+	int n = heard_get(heard_scope_now(), h, 3);
+	if (!n) return 0;
+	for (int i = 0; i < n; i++) {
+		char t[32], r[24], c[8], nm[16], *p;
+		if (iddb_count() && iddb_find(h[i].src, c, nm) && c[0]) put_s(t, c); else { p = put_s(t, "ID "); put_u(p, h[i].src, 1, ' '); }
+		p = r; if (h[i].dst) { p = put_s(p, h[i].group ? "TG " : "To "); p = put_u(p, h[i].dst, 1, ' '); }
+		if (h[i].site) { if (p != r) p = put_s(p, " "); p = put_s(p, "S"); put_u(p, h[i].site, 1, ' '); }
+		int w = r[0] ? gfx_text_w(&f_small, r) : 0, y = B_Y + 6 + 20 * i;
+		text_fit(&f_small, 14, y, t, i ? C_TEXT : C_CYAN, C_CARD, 206 - (w ? w + 8 : 0));
+		if (w) gfx_text_r(&f_small, 206, y, r, i ? C_DIM : C_TEXT, C_CARD);
+	}
+	return 1;
+}
+
 static void home_side_b(void)
 {
 	char t[32], *p;
 	gfx_round(CARD_X, B_Y, CARD_W, 66, 14, C_CARD, C_BG);
+	if (heard_card()) return;
 	if (rv.mode == 2) {				// P25: the call from the link control (the vocoder is built in)
 		static const char hx[] = "0123456789ABCDEF";
 		p = put_s(t, rv.rx ? "P25 CALL   NAC " : "P25   NAC ");
@@ -2588,6 +2621,7 @@ static void about_draw(void)
 // ---- dispatch ----
 void ui_init(void)
 {
+	heard_clear();
 	memset(&rv, 0, sizeof rv);
 	rv.ts = 1; rv.cc = 1; rv.tg = 91; strcpy(rv.tg_name, "WORLDWIDE");
 	settings_restore();
@@ -2977,6 +3011,7 @@ void ui_tick(uint32_t ms)
 	live_acc += ms;
 	if (live_acc >= 100 && !toast_ms) {
 		live_acc = 0;
+		{ static uint32_t hs; static uint16_t hsc; heard_poll(); if (heard_seq() != hs || heard_scope_now() != hsc) { hs = heard_seq(); hsc = heard_scope_now(); if (screen == S_HOME && !entry[0]) home_side_b(); } }
 		if (radio_changed()) {
 			if (screen == S_HOME && !entry[0]) {
 				if (rv.level != last_level || rv.rx != last_rx) { home_meter(); home_info(); home_name(); }

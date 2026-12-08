@@ -74,3 +74,9 @@ __attribute__((export_name("demo_gsv"))) void web_demo_gsv(void)
 __attribute__((export_name("chmem"))) unsigned char *web_chmem(void) { extern unsigned char *sim_ch_mem(void); extern int sim_ch_hit(unsigned, unsigned); sim_ch_hit(0xF80000u, 1); return sim_ch_mem(); }
 __attribute__((export_name("chreload"))) void web_chreload(void) { radio_channels_reload(); ui_redraw(); }
 __attribute__((export_name("demo_wxa"))) void web_demo_wxa(int hz) { void radio_demo_wx_alert(int); radio_demo_wx_alert(hz); }
+// heard lately, for the tests: the caller (and talk group << 32 ... kept apart) at place i of the scope now on; the count
+#include "../src/heard.h"
+uint16_t heard_scope_now(void);
+__attribute__((export_name("heard_n"))) int web_heard_n(void) { heard_t h[HEARD_MAX]; return heard_get(heard_scope_now(), h, HEARD_MAX); }
+__attribute__((export_name("heard_src"))) unsigned web_heard_src(int i) { heard_t h[HEARD_MAX]; return heard_get(heard_scope_now(), h, HEARD_MAX) > i ? h[i].src : 0; }
+__attribute__((export_name("heard_dst"))) unsigned web_heard_dst(int i) { heard_t h[HEARD_MAX]; return heard_get(heard_scope_now(), h, HEARD_MAX) > i ? h[i].dst : 0; }
