@@ -55,6 +55,7 @@ void radio_set_tone(uint16_t tone);	// VFO tone, both ways (CTCSS 0.1 Hz or DCS 
 uint16_t radio_tone(void);		// receive tone of what the radio is on
 uint16_t radio_tx_tone(void);
 void radio_set_offset(int32_t hz);
+int radio_follow(uint32_t rx, uint32_t tx, int retune);	// keep a satellite split right: the uplink always, the receiver (quietly) when retune
 void radio_split(uint32_t rx, uint32_t tx, uint16_t tone);	// VFO split (satellites)	// VFO repeater offset (TX = RX + offset)
 uint32_t radio_tx_hz(void);
 void radio_repeater_mode(int m);	// 0 normal, 1 reverse, 2 talkaround

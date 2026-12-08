@@ -27,6 +27,7 @@
 #include "vote.h"
 #include "heard.h"
 #include "satclk.h"
+#include "satfollow.h"
 #include "satloc.h"
 #include "codec.h"
 #include "dmr.h"
@@ -1818,7 +1819,9 @@ static void pager_open(void)
 }
 
 // ---- satellites: next passes, live look angles, Doppler-corrected tuning ----
-static int sat_view = -1, sat_tuned;
+static int sat_view = -1;
+static int sat_trk = -1;			// the satellite the radio follows (-1 none); it goes on when the screen is left
+#define sat_tuned (sat_trk == sat_view)
 static double jd_now(void) { double j = 0; satclk_jd(&j); return j; }
 static double obs_lat(void) { double a = 0, b = 0; satloc_get(&a, &b); return a; }
 static double obs_lon(void) { double a = 0, b = 0; satloc_get(&a, &b); return b; }
@@ -1868,13 +1871,33 @@ static void sat_dots(void)
 {
 	for (int i = 0; i < SP_N; i++) gfx_round(SAFE_W / 2 + (i - 1) * 16 - 3, 256, 6, 6, 3, i == sat_page ? C_TEXT : C_SEP, C_CARD);
 }
-static void sat_follow(const look_t *L)		// keep the radio on the Doppler-corrected frequencies
+static satf_t sat_f;
+static uint32_t sat_ms, sat_hz;		// a clock for the follower, and the receive frequency it last set
+static void sat_dop(int i, uint32_t *dn, uint32_t *up)	// the corrected receive and transmit frequencies for satellite i now
 {
-	const satdef_t *d = &satdefs[sat_view];
-	if (!sat_tuned || rv.tx) return;
-	static uint32_t last_dn;
-	uint32_t dn = doppler(d->down, L->rate_kms, 0), up = doppler(d->up, L->rate_kms, 1);
-	if (dn > last_dn + 400 || dn + 400 < last_dn) { radio_split(dn, up, d->tone); last_dn = dn; }
+	look_t L; look(&sats[i], jd_now(), obs_lat(), obs_lon(), 0.05, &L);
+	*dn = doppler(satdefs[i].down, L.rate_kms, 0); *up = doppler(satdefs[i].up, L.rate_kms, 1);
+}
+static void sat_start(int i)		// OK: the VFO on the satellite's corrected frequencies (a full tune sets the tone), then follow
+{
+	if (!sat_ready()) return;
+	uint32_t dn, up; sat_dop(i, &dn, &up);
+	radio_split(dn, up, satdefs[i].tone);
+	sat_trk = i; sat_hz = dn; sat_f.on = 1; sat_f.last_ms = 0; satf_retuned(&sat_f, sat_ms);
+}
+static void sat_follow_tick(uint32_t ms)	// whatever screen is up: keep the radio on the Doppler-corrected frequencies
+{
+	static uint32_t acc;
+	sat_ms += ms;
+	if ((acc += ms) < 250 || sat_trk < 0) return;
+	acc = 0;
+	if (!sat_ready()) return;
+	if (!rv.tx && (!radio_is_vfo() || rv.hz + 3000 < sat_hz || rv.hz > sat_hz + 3000)) { sat_trk = -1; sat_f.on = 0; return; }	// the dial moved: not ours any more
+	uint32_t dn, up; sat_dop(sat_trk, &dn, &up);
+	int busy = rv.tx;
+	int go = satf_step(&sat_f, sat_ms, sat_hz, dn, busy);
+	radio_follow(dn, up, go);
+	if (go) sat_hz = dn;
 }
 static void sat_page_track(const look_t *L)
 {
@@ -1900,7 +1923,11 @@ static void sat_page_track(const look_t *L)
 		gfx_text(&f_small, 16, 182, t, C_CYAN, C_CARD);
 	}
 	gfx_text(&f_small, 16, 206, d->note, C_DIM, C_CARD);
-	gfx_text(&f_small, 16, 228, sat_tuned ? "Tuned: follows Doppler" : "OK: tune the radio", sat_tuned ? C_GREEN : C_ORANGE, C_CARD);
+	{ uint32_t behind = rv.hz > dn ? rv.hz - dn : dn - rv.hz;
+		if (!sat_tuned) gfx_text(&f_small, 16, 228, "OK: tune the radio", C_ORANGE, C_CARD);
+		else if (rv.tx) gfx_text(&f_small, 16, 228, "Transmitting", C_RED, C_CARD);
+		else if (behind >= SATF_WARN_HZ) { p = put_s(t, "Following: "); p = put_fix(p, behind / 100, 1); put_s(p, " kHz behind"); gfx_text(&f_small, 16, 228, t, C_ORANGE, C_CARD); }
+		else gfx_text(&f_small, 16, 228, "Following the Doppler", C_GREEN, C_CARD); }
 }
 
 // -- the sky plot --
@@ -2019,7 +2046,6 @@ static void sat_detail(int full)
 	if (!sat_ready()) { gfx_text_c(&f_small, SAFE_W / 2, 120, "Needs a GPS fix once", C_DIM, C_CARD); return; }
 	look_t L;
 	look(&sats[sat_view], jd_now(), obs_lat(), obs_lon(), 0.05, &L);
-	sat_follow(&L);
 	if (sat_page == SP_SKY) sat_page_sky(&L); else if (sat_page == SP_PASSES) sat_page_passes(); else sat_page_track(&L);
 	sat_dots();
 }
@@ -2220,7 +2246,7 @@ static void open_app(int id)
 	if (id == A_APRS) aprs_open();
 	if (id == A_PAGER) pager_open();
 	if (id == A_CONTACTS) { id_edit = 0; list_set(NTGS + C_IDS, 0, contact_row); }
-	if (id == A_SAT) { sat_view = -1; sat_tuned = 0; sats_focus(-1); list_set(NSATS, 0, sat_row); lst_small = 1; }
+	if (id == A_SAT) { sat_view = -1; sats_focus(-1); list_set(NSATS, 0, sat_row); lst_small = 1; }
 	if (id == A_RECENT) { list_set(recent_n, 0, recent_row); lst_small = 1; }
 	if (id == A_FIND) find_open();
 	if (id == A_VOR) { an_clear(); radio_decoders(DEC_SIG); }
@@ -2276,7 +2302,7 @@ static void app_key(int k)
 	if (k == K_BACK && app_id == A_FM && fm_from_key) { fm_from_key = 0; screen = S_HOME; home_draw(); return; }
 	if (k == K_BACK && app_id == A_CHANNELS && ch_edit) { int n = (int)strlen(ch_name); if (n) ch_name[n - 1] = 0; else ch_edit = 0; ch_tap = -1; channels_draw(); return; }
 	if (k == K_BACK && app_id == A_CONTACTS && id_edit) { id_val /= 10; contacts_draw(); return; }
-	if (k == K_BACK && app_id == A_SAT && sat_view >= 0) { sat_view = -1; sat_tuned = 0; sats_focus(-1); list_set(NSATS, lst_i, sat_row); lst_small = 1; sats_draw(); return; }
+	if (k == K_BACK && app_id == A_SAT && sat_view >= 0) { sat_view = -1; sats_focus(-1); list_set(NSATS, lst_i, sat_row); lst_small = 1; sats_draw(); return; }
 	if (k == K_BACK && app_id == A_PAGER && page_view >= 0) { page_view = -1; pager_draw(); return; }
 	if (k == K_BACK && app_id == A_APRS && call_edit) { if (call_len) { saved.call[--call_len] = 0; tap_key = 0; } aprs_draw(); return; }
 	if (app_id == A_LIGHT) { gfx_clear(C_BG); backlight(1); if (light_home) { light_home = 0; screen = S_HOME; home_draw(); } else open_app(A_TOOLS); return; }	// any key: the light off (the white border too)
@@ -2627,11 +2653,11 @@ static void app_key(int k)
 	case A_SAT:
 		if (sat_view >= 0) {
 			int pg = k == K_UP ? (sat_page + SP_N - 1) % SP_N : k == K_DOWN ? (sat_page + 1) % SP_N : k >= K_1 && k <= K_3 ? k - K_1 : -1;
-			if (k == K_OK) { sat_tuned = 1; sat_detail(0); }
+			if (k == K_OK) { sat_start(sat_view); sat_detail(0); }
 			else if (pg >= 0) { sat_page = pg; sat_detail(1); }
 			return;
 		}
-		if (k == K_OK) { sat_view = lst_i; sat_tuned = 0; sat_page = 0; sats_focus(sat_view); sats_draw(); return; }
+		if (k == K_OK) { sat_view = lst_i; sat_page = 0; sats_focus(sat_view); sats_draw(); return; }
 		list_key(k);
 		break;
 	case A_PAGER:
@@ -3141,7 +3167,7 @@ void ui_tick(uint32_t ms)
 		toast_ms = toast_ms > ms ? toast_ms - ms : 0;
 		if (!toast_ms) ui_redraw();
 	}
-	sec_acc += ms; satclk_tick(ms);
+	sec_acc += ms; satclk_tick(ms); sat_follow_tick(ms);
 	if (gps.have_time) { local_time(); if (!time_known) { time_known = 1; last_minute = 255; } }
 	else if (sec_acc >= 60000) { sec_acc -= 60000; if (++rv.minute == 60) { rv.minute = 0; rv.hour = (uint8_t)((rv.hour + 1) % 24); } }
 	if (sec_acc >= 60000) sec_acc = 0;

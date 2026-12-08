@@ -677,6 +677,18 @@ void radio_split(uint32_t rx, uint32_t tx, uint16_t tone)	// VFO on rx, transmit
 	tune();
 }
 
+// Following a satellite (the VFO is split on it): the uplink is kept right for the next key-up whenever asked; the receiver
+// is moved only when retune is set, and then by a quick retune that leaves the audio, the squelch and the tone alone (so a
+// listener hears no break). Returns 1 if the receiver was moved. Not while transmitting.
+int radio_follow(uint32_t rx, uint32_t tx, int retune)
+{
+	if (!vfo || rf_transmitting()) return 0;
+	if (retune) { vfo_hz = rx; rf_quick_tune(rx); changed = 1; }
+	vfo_offset = (int32_t)tx - (int32_t)vfo_hz;
+	if (retune) view();
+	return retune;
+}
+
 // ---- transmit ----
 static int dec_mask;
 // FM extras: the signalling decoders, MDC-1200 PTT ID, VOX, talk-permit tone, DTMF on the air

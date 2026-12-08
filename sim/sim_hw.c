@@ -28,7 +28,8 @@ void rf_tune(uint32_t hz, int wide, uint16_t t) { at = hz; rf.hz = hz; rf.am = h
 void rf_poll(int sq) { rf.dbm = (int16_t)fake(at); rf.noise = (uint8_t)(rf.dbm > -100 ? 10 : 55); rf.open = sq == 0 || rf.noise < 39 - 3 * (sq - 1); rf.rssi_raw = (uint16_t)((rf.dbm + 160) * 2); }
 void rf_mute(int m) {}
 int rf_level(void) { return fake(at); }
-void rf_quick_tune(uint32_t hz) { at = hz; }
+int sim_quick_n, sim_full_n;	// retunes: quiet ones, and full ones (the audio and tone are set again)
+void rf_quick_tune(uint32_t hz) { at = hz; sim_quick_n++; }
 uint16_t rf_reg(uint8_t r) { return 0; }
 int bcast_probe(void) { return 0x5804; }
 int bcast_on(uint32_t khz) { return 1; }
@@ -70,7 +71,7 @@ void *sim_load(const char *path, long *n)
 	void *p = malloc((size_t)*n); if (fread(p, 1, (size_t)*n, f) != (size_t)*n) *n = 0; fclose(f); return p;
 }
 #endif
-void rf_tune_tone(uint32_t hz, int wide, uint16_t t, uint16_t d) { rf_tune(hz, wide, t); }
+void rf_tune_tone(uint32_t hz, int wide, uint16_t t, uint16_t d) { sim_full_n++; rf_tune(hz, wide, t); }
 static int sim_tx;
 int rf_tx_on(uint32_t hz, int wide, int power, int tone, uint16_t value) { if ((hz >= 136000000 && hz <= 174000000) || (hz >= 400000000 && hz <= 480000000)) { sim_tx = 1; return 1; } return 0; }
 int tx_policy(void) { return 0; }

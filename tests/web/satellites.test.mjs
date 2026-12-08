@@ -107,3 +107,50 @@ test('a pass that is not up yet: the plot shows its path and the rise', async ()
 	r.keys('OK', 'DOWN'); r.tick(500);
 	look(r, 'sky page waiting');
 });
+
+// ---- following the Doppler: the receiver moves quietly (no full retune: the audio, squelch and tone are left alone) ----
+const RPTR = 1;				// "ISS rptr", 437.800 MHz down
+async function follow() {
+	const r = await sat(19, 53, 30);		// the third ISS pass is just beginning
+	r.keys('DOWN');				// the second row
+	r.keys('OK');				// its screen
+	return r;
+}
+test('OK tunes the radio to the satellite, and it follows the Doppler without a full retune', async () => {
+	const r = await follow();
+	const idle = r.x.hz();
+	r.keys('OK'); r.tick(500);
+	const full = r.x.tunes(0), quick = r.x.tunes(1);
+	assert.ok(Math.abs(r.x.hz() - r.x.sat_want(RPTR, 0)) < 600, 'on the corrected frequency at once');
+	assert.notEqual(r.x.hz(), idle);
+	let worst = 0;
+	for (let s = 0; s < 360; s++) { r.tick(1000); worst = Math.max(worst, Math.abs(r.x.hz() - r.x.sat_want(RPTR, 0))); }
+	assert.ok(worst < 1000, `never more than 1 kHz behind (worst ${worst} Hz)`);
+	assert.equal(r.x.tunes(0), full, 'no full retune after the first');
+	const n = r.x.tunes(1) - quick;
+	assert.ok(n > 15 && n <= 120, `quiet retunes: ${n}`);
+});
+test('it goes on following when the screen is left', async () => {
+	const r = await follow();
+	r.keys('OK'); r.tick(500);
+	r.keys('BACK', 'BACK', 'BACK'); r.tick(500);
+	const was = r.x.hz(); const q = r.x.tunes(1);
+	r.tick(300000);
+	assert.notEqual(r.x.hz(), was, 'the frequency moved with the satellite');
+	assert.ok(Math.abs(r.x.hz() - r.x.sat_want(RPTR, 0)) < 1000);
+	assert.ok(r.x.tunes(1) > q);
+});
+test('turning the dial stops it', async () => {
+	const r = await follow();
+	r.keys('OK'); r.tick(500);
+	r.keys('BACK', 'BACK', 'BACK'); r.tick(300);
+	for (const k of ['1', '4', '6', '5', '2', '0', 'OK']) r.keys(k);
+	r.tick(2000);
+	assert.ok(Math.abs(r.x.hz() - 146520000) < 20000, `the typed frequency is on (${r.x.hz()})`);
+	const keyed = () => { r.x.ptt(1); r.tick(300); const t = r.x.hz(); r.x.ptt(0); r.tick(300); return t; };
+	const q = r.x.tunes(1), hz = r.x.hz(), txhz = keyed();
+	r.tick(60000);
+	assert.equal(r.x.hz(), hz, 'and it stays there');
+	assert.equal(keyed(), txhz, 'its transmit frequency is left as it was, not moved on with the satellite');
+	assert.equal(r.x.tunes(1), q);
+});

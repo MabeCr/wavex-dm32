@@ -91,3 +91,9 @@ __attribute__((export_name("sat_jd"))) double web_sat_jd(void) { double j = 0; s
 __attribute__((export_name("sat_n"))) int web_sat_n(void) { return nsats; }
 // field: 0 rise (Julian date), 1 set, 2 peak elevation, 3 state of the first pass
 __attribute__((export_name("sat_pass"))) double web_sat_pass(int i, int k, int f) { const pass_t *p = &plist[i][k]; return f == 0 ? p->rise_jd : f == 1 ? p->set_jd : f == 2 ? p->max_el : plist[i][0].state; }
+extern int sim_quick_n, sim_full_n;
+__attribute__((export_name("tunes"))) int web_tunes(int quick) { return quick ? sim_quick_n : sim_full_n; }	// retunes so far: quiet ones / full ones
+uint32_t doppler(uint32_t hz, double rate_kms, int uplink);
+__attribute__((export_name("sat_want"))) unsigned web_sat_want(int i, int up)	// the corrected frequency the satellite needs now
+{ double j = 0, la = 0, lo = 0; satclk_jd(&j); satloc_get(&la, &lo); look_t L; look(&sats[i], j, la, lo, 0.05, &L); return doppler(up ? satdefs[i].up : satdefs[i].down, L.rate_kms, up); }
+__attribute__((export_name("txhz"))) unsigned web_txhz(void) { return rv.tx_hz; }	// the transmit frequency the radio would use (the split)

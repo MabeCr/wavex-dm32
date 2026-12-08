@@ -8,6 +8,8 @@
 #include "../src/satclk.h"
 #include "../src/satloc.h"
 #include "../src/satpass.h"
+#include "../src/satfollow.h"
+uint32_t doppler(uint32_t hz, double rate_kms, int uplink);
 gps_t gps; saved_t saved;
 void settings_dirty(void) {}
 static int bad;
@@ -137,9 +139,43 @@ static void pass_tests(void)
 	printf("  no pass at the pole after %d calculations\n", steps);
 }
 
+uint32_t doppler(uint32_t hz, double rate_kms, int uplink) { double k = rate_kms / 299792.458; return (uint32_t)((double)hz * (uplink ? 1 + k : 1 - k) + 0.5); }
+static void follow_tests(void)
+{
+	satf_t f = { 0, 0 };
+	CHECK(!satf_step(&f, 10000, 437800000, 437810000, 0));		// not following: never
+	f.on = 1;
+	CHECK(!satf_step(&f, 10000, 437800000, 437800400, 0));		// 400 Hz behind: within the threshold
+	CHECK(satf_step(&f, 10000, 437800000, 437800500, 0));		// 500 Hz: retune
+	CHECK(!satf_step(&f, 11000, 437800500, 437801500, 0));		// 1 s later: too soon
+	CHECK(satf_step(&f, 13000, 437800500, 437801500, 0));		// 3 s on: yes
+	CHECK(!satf_step(&f, 20000, 437800000, 437810000, 1));		// transmitting: never
+	satf_retuned(&f, 30000);
+	CHECK(!satf_step(&f, 31000, 437800000, 437810000, 0));		// a retune made another way counts
+	// a whole pass of the ISS at 437.8 MHz: the third pass, 250 ms steps
+	sat_t s; sgp4_init(&s, L1, L2);
+	double lat = 40.7128, lon = -74.006, now = jd_of(2026, 12, 6, 16, 30, 15);
+	psearch_t ps; pass_t list[SAT_NP]; psearch_reset(&ps); memset(list, 0, sizeof list);
+	for (int i = 0; i < 20000 && ps.n < 3; i++) psearch_step(&ps, &s, lat, lon, now, list);
+	pass_t *p = &list[2];
+	f.on = 1; f.last_ms = 0;
+	uint32_t tuned = 0, ms = 0; int retunes = 0; uint32_t last = 0, min_gap = 0xFFFFFFFFu; double worst = 0;
+	for (double t = p->rise_jd; t < p->set_jd; t += 0.25 / 86400, ms += 250) {
+		look_t L; look(&s, t, lat, lon, 0.05, &L);
+		uint32_t want = doppler(437800000, L.rate_kms, 0);
+		if (!tuned) { tuned = want; satf_retuned(&f, ms); last = ms; }
+		if (satf_step(&f, ms, tuned, want, 0)) { tuned = want; retunes++; if (ms - last < min_gap) min_gap = ms - last; last = ms; }
+		double err = fabs((double)tuned - (double)want); if (err > worst) worst = err;
+	}
+	printf("  a %.0f s pass at 437.8 MHz: %d retunes, the receiver at most %.0f Hz off, retunes at least %u ms apart\n", (p->set_jd - p->rise_jd) * 86400, retunes, worst, min_gap);
+	CHECK(retunes > 5 && retunes < 45);
+	CHECK(worst < 1000);
+	CHECK(min_gap >= SATF_MIN_MS);
+}
+
 int main(void)
 {
-	clock_tests(); loc_tests(); pass_tests();
+	clock_tests(); loc_tests(); pass_tests(); follow_tests();
 	printf(bad ? "sat_test: %d FAILED\n" : "sat_test: all passed\n", bad);
 	return bad != 0;
 }
