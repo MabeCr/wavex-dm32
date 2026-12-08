@@ -9,6 +9,7 @@
 
 ## 1.1
 - [b] Your own zones stored on the radio: up to 128 zones and 4,000 channels (FM, DMR, NXDN, P25, YSF, M17, D-STAR); edit, add, delete and move on the radio; a new zone with # in Zones; the website's editor (CHIRP/CSV import) at wavexradio.com/dm32/zones
+- [b] Scan lists: Zones, * makes a list; 4 on any channel adds it (your own channels are linked, so an edit shows in every list; other channels are copied); 6 scans a zone or list; * removes. Stored as flagged zones, so no extra flash
 - [b] Find any channel by name across every zone (Tools, or 1 in a channel list); priority channel (7); scan all zones
 - [b] Settings > Keys: SK1 short, and SK1 / SK2 / P1 / P2 held, set to an app or action
 - [b] Any repeater offset: +-600k, 1.6M, 3M, 5M, 7.6M, 12M, or a custom one you type; any DMR talk group (Settings > Talkgroup = Custom, or type it in the Call app and press Group)

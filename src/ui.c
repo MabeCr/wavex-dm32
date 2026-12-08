@@ -1357,7 +1357,7 @@ static void zone_row(int i, char *a, char *b)
 {
 	strncpy(a, zone_name(i), 14); a[14] = 0;
 	char *p = put_u(b, (uint32_t)zone_len(i), 1, ' ');
-	put_s(p, " ch");
+	put_s(p, zone_is_list(i) ? " ch, scan list" : " ch");
 }
 static char ch_title[24];
 static int ch_edit, ch_tap = -1, ch_tapi; static char ch_name[12]; static uint32_t ch_tap_ms;
@@ -1373,9 +1373,10 @@ static void channels_draw(void)
 		gfx_fill(16 + gfx_text_w(&f_med, ch_name) + 1, 130, 2, 20, C_BLUE);
 		gfx_text_c(&f_tiny, SAFE_W / 2, 180, "Letters on 2-9, 0 space", C_DIM, C_BG); gfx_text_c(&f_tiny, SAFE_W / 2, 196, "OK: save   Back: delete / leave", C_DIM, C_BG); return; }
 	list_draw(ch_title, ch_zone == ZONE_MEM ? (lst_n ? (dmr_offer[0] ? "8: save the shared channel" : "OK  *: del  #: name  0: share") : "Tools > Save VFO adds channels")
-		: zone_is_mine(ch_zone) ? (lst_n ? "#: edit  5: add  *: del  2 8: move" : "5: add a channel here") : "OK: listen  P1 P2: zone  1: find");
+		: zone_is_list(ch_zone) ? (lst_n ? "6 scan  * remove  2 8 move" : "4 on a channel adds it here")
+		: zone_is_mine(ch_zone) ? (lst_n ? "# edit  5 add  * del  6 scan  4 list" : "5: add a channel here") : "OK listen  1 find  6 scan  4 list");
 }
-static void zones_draw(void) { list_draw("Zones", "OK: open   #: new zone"); }
+static void zones_draw(void) { list_draw("Zones", "OK open  # new zone  * scan list"); }
 
 // ---- scan ----
 static void scan_draw_part(int full)
@@ -2086,6 +2087,7 @@ static void app_key(int k)
 	}
 	if (app_id == A_CALL) { call_key(k); return; }
 	if (app_id == A_WXALERT) { radio_wx_alert_dismiss(); screen = S_HOME; home_draw(); return; }
+	if (app_id == A_ZONES && pick_key(k)) return;
 	if (app_id == A_CHEDIT) { ched_key(k); return; }
 	if (app_id == A_NUMENT) { nument_key(k); return; }
 	if (k == K_BACK && app_id == A_FIND && find_back()) return;

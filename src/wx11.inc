@@ -3,6 +3,7 @@
 // weather alert screen, the sleep timer, the satellite pass alarm, Tools > GPS track, Freq counter and VOR ident.
 // Included by ui.c just before the key handling.
 
+static void slist_add_from(int z, int i);
 static int light_home; static void home_live(void); static void ched_draw(void);
 
 // ---- key actions (Settings > Keys): what SK1, and SK1 / SK2 / P1 / P2 held, do ----
@@ -218,6 +219,10 @@ static int channels_key11(int k)	// 1: handled
 		else { radio_set_prio(ch_zone, lst_i); toast(settings[SET_PRIOW].v ? "Priority channel set" : "Priority set: turn on Settings > Scan > Priority ch."); }
 		return 1;
 	}
+	if (k == K_6 && lst_n) {		// scan this zone (or this scan list) from its first channel
+		radio_select(ch_zone, 0); radio_scan(1); screen = S_HOME; home_draw(); home_live(); return 1;
+	}
+	if (k == K_4 && lst_n && !zone_is_list(ch_zone)) { slist_add_from(ch_zone, lst_i); return 1; }
 	if (!mine) return 0;
 	if (k == K_HASH && lst_n) { ched_open(ch_zone, lst_i, zone_chan(ch_zone, lst_i)); return 1; }
 	if (k == K_5) {				// a new channel after this one: what the radio is on now
@@ -233,9 +238,9 @@ static int channels_key11(int k)	// 1: handled
 			del_i = -1;
 			int ok = chans_remove(zone_mine_index(ch_zone), lst_i);
 			int keep = lst_i; channels_open(ch_zone); lst_i = keep < lst_n ? keep : lst_n - 1; if (lst_i < 0) lst_i = 0; lst_top = lst_i >= LROWS ? lst_i - LROWS + 1 : 0;
-			channels_draw(); toast(ok ? "Deleted" : "Not deleted"); return 1;
+			channels_draw(); toast(ok ? (zone_is_list(ch_zone) ? "Removed from the list" : "Deleted") : "Not deleted"); return 1;
 		}
-		del_i = lst_i; del_ms = 0; toast("Press * again to delete"); return 1;
+		del_i = lst_i; del_ms = 0; toast(zone_is_list(ch_zone) ? "Press * again to remove" : "Press * again to delete"); return 1;
 	}
 	if ((k == K_2 || k == K_8) && lst_n > 1) {
 		int to = lst_i + (k == K_8 ? 1 : -1);
@@ -246,16 +251,53 @@ static int channels_key11(int k)	// 1: handled
 	}
 	return 0;
 }
+// ---- scan lists: a zone of links to channels kept in your other zones ----
+static int pick_src_z = -1, pick_src_i, pick_n; static uint8_t pick_z[CH_ZONES];	// adding a channel: which list?
+static void pick_row(int i, char *a, char *b)
+{
+	strncpy(a, zone_name(pick_z[i]), 14); a[14] = 0;
+	char *p = put_u(b, (uint32_t)zone_len(pick_z[i]), 1, ' '); put_s(p, " ch");
+}
+static void slist_add(int list_z, int src_z, int src_i)		// the channel goes in the list: shared when it is one of yours, else a copy
+{
+	int rc = 0, ok;
+	if (zone_is_mine(src_z) && chans_rec_of(zone_mine_index(src_z), src_i) >= 0)
+		rc = chans_link(zone_mine_index(list_z), -1, chans_rec_of(zone_mine_index(src_z), src_i));
+	else rc = chans_add(zone_mine_index(list_z), -1, zone_chan(src_z, src_i)) ? 1 : 0;
+	ok = rc == 1;
+	radio_channels_reload();
+	toast(rc == 2 ? "Already in the list" : ok ? "Added to the scan list" : "No room for it");
+}
+static void slist_add_from(int z, int i)
+{
+	pick_n = 0;
+	for (int k = 0; k < zone_count() && pick_n < CH_ZONES; k++) if (zone_is_list(k)) pick_z[pick_n++] = (uint8_t)k;
+	if (!pick_n) { toast("No scan list yet: * in Zones"); return; }
+	if (pick_n == 1) { slist_add(pick_z[0], z, i); return; }	// one list: no question
+	pick_src_z = z; pick_src_i = i;
+	list_set(pick_n, 0, pick_row);
+	app_id = A_ZONES; list_draw("Add to which list?", "OK: add   Back: cancel");
+}
+static int pick_key(int k)		// 1: handled (the picker is the Zones screen showing only the lists)
+{
+	if (pick_src_z < 0) return 0;
+	if (k == K_OK && lst_n) { int z = pick_z[lst_i], sz = pick_src_z, si = pick_src_i; pick_src_z = -1; slist_add(z, sz, si); channels_open(sz); lst_i = si < lst_n ? si : 0; lst_top = lst_i >= LROWS ? lst_i - LROWS + 1 : 0; app_id = A_CHANNELS; channels_draw(); return 1; }
+	if (k == K_BACK) { int sz = pick_src_z, si = pick_src_i; pick_src_z = -1; channels_open(sz); lst_i = si < lst_n ? si : 0; lst_top = lst_i >= LROWS ? lst_i - LROWS + 1 : 0; app_id = A_CHANNELS; channels_draw(); return 1; }
+	if (list_key(k)) list_draw("Add to which list?", "OK: add   Back: cancel");
+	return 1;
+}
 static int zones_key11(int k)
 {
-	if (k != K_HASH) return 0;
-	char nm[17] = "My channels"; int n = chans_zones();
-	if (n) { char *p = put_s(nm, "Zone "); put_u(p, (uint32_t)n + 1, 1, ' '); }
-	int z = chans_new_zone(nm);
+	if (k != K_HASH && k != K_STAR) return 0;
+	int list = k == K_STAR;
+	char nm[17]; int n = chans_zones(), nl = 0;
+	for (int z = 0; z < n; z++) if (chans_zone_is_list(z)) nl++;
+	char *p = put_s(nm, list ? "Scan " : "Zone "); put_u(p, (uint32_t)(list ? nl : n - nl) + 1, 1, ' ');
+	int z = list ? chans_new_list(nm) : chans_new_zone(nm);
 	if (z < 0) { toast("No room for another zone"); return 1; }
 	radio_channels_reload();
 	channels_open(3 + z); app_id = A_CHANNELS; channels_draw();
-	toast("New zone: 5 adds a channel"); return 1;
+	toast(list ? "New scan list: 4 on a channel adds it" : "New zone: 5 adds a channel"); return 1;
 }
 
 // ---- Find: type part of a name (letters on 2-9); every zone is searched ----
@@ -274,7 +316,7 @@ static void find_run(void)
 {
 	fd_n = 0;
 	if (!fd_q[0]) return;
-	for (int z = 0; z < zone_count() && fd_n < NFOUND; z++)
+	for (int z = 0; z < zone_count() && fd_n < NFOUND; z++) if (!zone_is_list(z))	// (a list only holds channels from other zones)
 		for (int i = 0, n = zone_len(z); i < n && fd_n < NFOUND; i++)
 			if (has_text(zone_chan(z, i)->name, fd_q)) { fd_z[fd_n] = (uint8_t)z; fd_i[fd_n] = (uint16_t)i; fd_n++; }
 }

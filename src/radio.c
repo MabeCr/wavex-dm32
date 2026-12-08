@@ -238,6 +238,7 @@ int radio_repeater_km10(int i) { return i < rnear_n ? rnear_km10[i] : 0; }
 int zone_count(void) { return ZC + cp_zones + NZMINE; }
 int zone_is_mine(int z) { return z >= 3 && z < ZC; }	// one of your channel zones (editable on the radio)
 int zone_mine_index(int z) { return z - 3; }
+int zone_is_list(int z) { return z >= 3 && z < ZC && chans_zone_is_list(z - 3); }	// one of your scan lists
 const char *zone_name(int z)
 {
 #ifdef WAVEX_MINE
@@ -1043,13 +1044,13 @@ static const uint32_t noaa_hz[7] = { 162400000, 162425000, 162450000, 162475000,
 static void scan_step_channel(void)
 {
 	int n = zone_len(zone);
-	if (!(scan_all && zone >= 3)) { idx = scan_dir > 0 ? (idx + 1) % n : (idx + n - 1) % n; return; }
+	if (!(scan_all && zone >= 3) || zone_is_list(zone)) { idx = scan_dir > 0 ? (idx + 1) % n : (idx + n - 1) % n; return; }	// (a scan list is scanned on its own)
 	idx += scan_dir;
 	if (idx >= 0 && idx < n) return;
 	int zc = zone_count(), z = zone;
 	for (int k = 0; k < zc; k++) {
 		z = scan_dir > 0 ? (z + 1 < zc ? z + 1 : 3) : (z - 1 >= 3 ? z - 1 : zc - 1);
-		if (z >= 3 && zone_len(z)) break;
+		if (z >= 3 && zone_len(z) && !zone_is_list(z)) break;	// (its channels are scanned in their own zones)
 	}
 	zone = z; idx = scan_dir > 0 ? 0 : zone_len(z) - 1;
 }

@@ -8,7 +8,7 @@
 #define MEMB (FLASH_CH + 4096u)
 #define RECS (FLASH_CH + 3u * 4096u)
 
-static struct { char name[17]; uint16_t first, n; } zl[CH_ZONES];
+static struct { char name[17]; uint16_t first, n; uint8_t kind, opt[3]; } zl[CH_ZONES];	// kind: 1 a scan list; opt: its options
 static int nz;
 extern uint8_t port_sect[4096];	// one sector, for the writes (shared with the cable link's buffer)
 #define sec port_sect
@@ -39,12 +39,15 @@ void chans_load(void)
 		zl[z].name[k] = 0;
 		if (!k) strcpy(zl[z].name, "Zone");
 		zl[z].first = rd16(e + 16); zl[z].n = rd16(e + 18);
+		zl[z].kind = e[20] == 'L'; zl[z].opt[0] = zl[z].opt[1] = zl[z].opt[2] = 0;
+		if (zl[z].kind) { zl[z].opt[0] = e[21]; zl[z].opt[1] = e[22]; zl[z].opt[2] = e[23]; }
 		if (zl[z].first >= CH_MEMBERS || zl[z].first + zl[z].n > CH_MEMBERS) zl[z].n = 0;
 	}
 	nz = n;
 }
 int chans_zones(void) { return nz; }
 const char *chans_zone_name(int z) { return z >= 0 && z < nz ? zl[z].name : ""; }
+int chans_zone_is_list(int z) { return z >= 0 && z < nz && zl[z].kind; }
 int chans_zone_len(int z) { return z >= 0 && z < nz ? zl[z].n : 0; }
 int chans_rec_of(int z, int i)
 {
@@ -121,6 +124,7 @@ static int header_write(void)		// the header from the zone list in memory
 		uint8_t *e = sec + 16 + 24 * z;
 		memset(e, 0, 24); strncpy((char *)e, zl[z].name, 16);
 		wr16(e + 16, zl[z].first); wr16(e + 18, zl[z].n);
+		if (zl[z].kind) { e[20] = 'L'; e[21] = zl[z].opt[0]; e[22] = zl[z].opt[1]; e[23] = zl[z].opt[2]; }
 	}
 	return flash_save(HDR, sec, 4096);
 }
@@ -180,7 +184,7 @@ static int record_write(int rec, const chan_t *c)
 	uint32_t first = 4096 - (a & 4095u);		// a record across two sectors
 	return sector_edit(a, r, first) && sector_edit(a + first, r + first, CH_REC - first);
 }
-int chans_new_zone(const char *name)
+static int new_zone(const char *name, int kind)
 {
 	if (nz >= CH_ZONES) return -1;
 	if (!nz) {				// nothing yet: a fresh header (the member list starts empty)
@@ -191,10 +195,28 @@ int chans_new_zone(const char *name)
 		}
 	}
 	memset(zl[nz].name, 0, sizeof zl[nz].name); strncpy(zl[nz].name, name, 16);
-	zl[nz].first = (uint16_t)members_used(); zl[nz].n = 0;
+	zl[nz].first = (uint16_t)members_used(); zl[nz].n = 0; zl[nz].kind = (uint8_t)kind; zl[nz].opt[0] = zl[nz].opt[1] = zl[nz].opt[2] = 0;
 	nz++;
 	if (!header_write()) { nz--; return -1; }
 	return nz - 1;
+}
+int chans_new_zone(const char *name) { return new_zone(name, 0); }
+int chans_new_list(const char *name) { return new_zone(name, 1); }
+static int record_used(int rec)
+{
+	uint8_t f[4];
+	return rec >= 0 && rec < CH_RECS && flash_read(RECS + CH_REC * (uint32_t)rec, f, 4) && rd32(f) != 0xFFFFFFFF;
+}
+int chans_link(int z, int at, int rec)
+{
+	if (z < 0 || z >= nz || !record_used(rec)) return 0;
+	for (int i = 0; i < zl[z].n; i++) if (chans_rec_of(z, i) == rec) return 2;
+	if (at < 0 || at > zl[z].n) at = zl[z].n;
+	int p = zl[z].first + at;
+	if (!members_insert(p, (uint16_t)rec)) return 0;
+	zl[z].n++;
+	for (int k = 0; k < nz; k++) if (k != z && zl[k].first >= p) zl[k].first++;
+	return header_write();
 }
 int chans_add(int z, int at, const chan_t *c)
 {

@@ -30,6 +30,7 @@ const chan_t *zone_chan(int z, int i);
 int radio_zone(void);
 int radio_index(void);
 int codeplug_found(void);
+int zone_is_list(int z);			// one of your scan lists (a zone of links to channels in other zones)
 int zone_is_mine(int z);			// one of your own channel zones (1.1; editable on the radio)
 int zone_mine_index(int z);
 void radio_channels_reload(void);		// after the website wrote channels		// channels read from the codeplug (0 = none found)

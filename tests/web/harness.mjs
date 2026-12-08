@@ -7,6 +7,10 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 export const W = 240, H = 320;
+// key numbers, as in src/ui.h
+export const K = { 0: 1, 1: 2, 2: 3, 3: 4, 4: 5, 5: 6, 6: 7, 7: 8, 8: 9, 9: 10, STAR: 11, HASH: 12, OK: 13, BACK: 14, UP: 15, DOWN: 16 };
+// the Apps by number (ui_demo_open(200 + n)): the order of the A_ enum in src/ui.c
+export const APP = { ZONES: 204, CHANNELS: 205 };
 const wasmPath = fileURLToPath(new URL('../../build/wavex-dm32.wasm', import.meta.url));
 
 export async function radio() {
@@ -22,6 +26,10 @@ export async function radio() {
 		setting(i, v) { x.setting(i, v); },
 		key(k) { x.key(k); },
 		iddb(id, call, name) { r.str(`${call}|${name}`); x.demo_iddb(id); },
+		keys(...ks) { for (const k of ks) { x.key(K[k]); x.tick(30); } },
+		// your channel store (src/chans.h): read it back, or replace it with zones = [{ name, ch: [{ name, rx }] }]
+		store() { return readStore(new Uint8Array(x.memory.buffer, x.chmem(), 0x30000)); },
+		setStore(zones) { writeStore(new Uint8Array(x.memory.buffer, x.chmem(), 0x30000), zones); x.chreload(); },
 		// RGB565 framebuffer, a copy
 		fb() { return new Uint8Array(x.memory.buffer.slice(x.fb(), x.fb() + W * H * 2)); },
 	};
@@ -47,4 +55,34 @@ export function png(fb, scale = 2) {
 	const chunk = (t, d) => { const l = Buffer.alloc(4); l.writeUInt32BE(d.length); const td = Buffer.concat([Buffer.from(t), d]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([l, td, c]); };
 	const ih = Buffer.alloc(13); ih.writeUInt32BE(w, 0); ih.writeUInt32BE(h, 4); ih[8] = 8; ih[9] = 2;
 	return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ih), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+
+// ---- the channel store at FLASH_CH: "WXC1", 128 zone entries, a member list, 40-byte records (src/chans.h) ----
+const u16 = (b, o) => b[o] | (b[o + 1] << 8), u32 = (b, o) => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
+const str = (b, o, n) => { let s = ''; for (let i = 0; i < n && b[o + i] && b[o + i] !== 0xFF; i++) s += String.fromCharCode(b[o + i]); return s; };
+export function readStore(m) {
+	if (str(m, 0, 4) !== 'WXC1') return { zones: [], records: 0 };
+	const zones = [];
+	for (let z = 0; z < u16(m, 4); z++) {
+		const e = 16 + 24 * z, first = u16(m, e + 16), n = u16(m, e + 18), recs = [];
+		for (let i = 0; i < n; i++) recs.push(u16(m, 4096 + 2 * (first + i)));
+		zones.push({ name: str(m, e, 16), list: m[e + 20] === 0x4C, opt: [m[e + 21], m[e + 22], m[e + 23]], recs, names: recs.map((r) => str(m, 3 * 4096 + 40 * r, 14)), rx: recs.map((r) => u32(m, 3 * 4096 + 40 * r + 14)) });
+	}
+	let records = 0;
+	for (let r = 0; r < 4000; r++) if (u32(m, 3 * 4096 + 40 * r + 14) !== 0xFFFFFFFF || m[3 * 4096 + 40 * r] !== 0xFF) records++;
+	return { zones, records };
+}
+export function writeStore(m, zones) {
+	m.fill(0xFF);
+	m.set(Buffer.from('WXC1'), 0); m[4] = zones.length; m[5] = 0;
+	let member = 0, rec = 0;
+	zones.forEach((zn, z) => {
+		const e = 16 + 24 * z; m.fill(0, e, e + 24); m.set(Buffer.from(zn.name), e);
+		m[e + 16] = member & 255; m[e + 17] = member >> 8; m[e + 18] = zn.ch.length; m[e + 19] = 0;
+		for (const c of zn.ch) {
+			const o = 3 * 4096 + 40 * rec; m.fill(0, o, o + 40); m.set(Buffer.from(c.name), o);
+			for (let i = 0; i < 4; i++) { m[o + 14 + i] = (c.rx >>> (8 * i)) & 255; m[o + 18 + i] = (c.rx >>> (8 * i)) & 255; }
+			m[4096 + 2 * member] = rec & 255; m[4096 + 2 * member + 1] = rec >> 8; member++; rec++;
+		}
+	});
 }

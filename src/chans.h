@@ -4,7 +4,10 @@
 //
 // Layout (all little-endian):
 //   sector 0: "WXC1", zones (u16), records in use (u16, informational), then 128 zone entries of 24 bytes:
-//             name (16, zero padded), first member (u16, index into the member list), member count (u16), 4 spare
+//             name (16, zero padded), first member (u16, index into the member list), member count (u16), 4 spare:
+//             byte 20 'L' marks a scan list (a zone whose members are links to channels kept in your other zones; the
+//             records are shared, so an edit shows everywhere); bytes 21-23 are that list's options (vote scan). Anything
+//             else in byte 20 is an ordinary zone, so an editor that zeroes the spare bytes turns lists into plain zones
 //   sectors 1-2: the member list: u16 record numbers, zone by zone (4096 entries)
 //   sector 3 on: 40-byte channel records; a free record starts FF FF FF FF at its receive frequency:
 //             0 name (14, zero padded)   14 rx Hz (u32)   18 tx Hz (u32, 0 = receive only)
@@ -33,4 +36,7 @@ int chans_set(int z, int i, const chan_t *c);	// change a channel (every zone th
 int chans_remove(int z, int i);		// take it out of the zone; the record is freed when no zone holds it
 int chans_move(int z, int i, int to);		// reorder within the zone
 int chans_new_zone(const char *name);		// a new empty zone, its number (-1 if full)
+int chans_new_list(const char *name);		// a new empty scan list (a zone flagged as one), its number (-1 if full)
+int chans_zone_is_list(int z);			// 1: a scan list
+int chans_link(int z, int at, int rec);	// put the channel with record number rec into zone z too (1 done, 2 already there, 0 failed)
 int chans_total(void);				// records in use
