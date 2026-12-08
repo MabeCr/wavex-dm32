@@ -29,6 +29,7 @@
 #include "satclk.h"
 #include "satfollow.h"
 #include "satsig.h"
+#include "satarm.h"
 #include "satloc.h"
 #include "codec.h"
 #include "dmr.h"
@@ -1880,11 +1881,13 @@ static void sat_dop(int i, uint32_t *dn, uint32_t *up)	// the corrected receive 
 	look_t L; look(&sats[i], jd_now(), obs_lat(), obs_lon(), 0.05, &L);
 	*dn = doppler(satdefs[i].down, L.rate_kms, 0); *up = doppler(satdefs[i].up, L.rate_kms, 1);
 }
+static satarm_t sat_arm; static int sat_arm_i = -1, arm_keyed;	// a repeater that sleeps (SO-50): its arming, and whether our carrier is on the air
 static void sat_start(int i)		// OK: the VFO on the satellite's corrected frequencies (a full tune sets the tone), then follow
 {
 	if (!sat_ready()) return;
 	uint32_t dn, up; sat_dop(i, &dn, &up);
 	radio_split(dn, up, satdefs[i].tone);
+	if (sat_arm_i != i) { satarm_reset(&sat_arm, satarm_find(satdefs[i].name), satdefs[i].tone); sat_arm_i = i; }
 	sat_trk = i; sat_hz = dn; sat_f.on = 1; sat_f.last_ms = 0; satf_retuned(&sat_f, sat_ms);
 }
 satsig_t sat_sig_data; static int sig_sat = -1;
@@ -1901,15 +1904,34 @@ static void sat_sig_tick(uint32_t ms)		// a reading every 2 s while following, f
 	if (sig_sat != sat_trk || !satsig_is(&sig, p->rise_jd, p->set_jd)) { satsig_reset(&sig, p->rise_jd, p->set_jd); sig_sat = sat_trk; }
 	satsig_add(&sig, now, rf.dbm);
 }
+static void sat_arm_tick(void)		// key the arming carrier for its 2 s, then put the contact tone back
+{
+	if (sat_trk < 0 || sat_arm_i != sat_trk) return;
+	if (arm_keyed && !rv.tx) { arm_keyed = 0; satarm_abort(&sat_arm); radio_sat_tx_tone(sat_arm.up_tone); return; }	// cut short (the TX limit, PTT let go)
+	satarm_out_t o = satarm_poll(&sat_arm, sat_ms);
+	if (o.key && !arm_keyed) {
+		radio_sat_tx_tone(sat_arm.arm_tone);
+		if (radio_ptt(1)) arm_keyed = 1;
+		else { satarm_abort(&sat_arm); radio_sat_tx_tone(sat_arm.up_tone); toast(radio_tx_why()[0] ? radio_tx_why() : "Cannot transmit"); }
+	} else if (!o.key && arm_keyed) { radio_ptt(0); arm_keyed = 0; radio_sat_tx_tone(sat_arm.up_tone); }
+}
+static void sat_arm_key(void)		// 5 on the Track page
+{
+	if (!sat_tuned) { toast("OK tunes the radio first"); return; }
+	if (!satarm_find(satdefs[sat_view].name)) { toast("This one needs no arming"); return; }
+	if (rv.tx) return;
+	satarm_start(&sat_arm, sat_ms);
+}
 static void sat_follow_tick(uint32_t ms)	// whatever screen is up: keep the radio on the Doppler-corrected frequencies
 {
 	static uint32_t acc;
 	sat_sig_tick(ms);
 	sat_ms += ms;
+	sat_arm_tick();
 	if ((acc += ms) < 250 || sat_trk < 0) return;
 	acc = 0;
 	if (!sat_ready()) return;
-	if (!rv.tx && (!radio_is_vfo() || rv.hz + 3000 < sat_hz || rv.hz > sat_hz + 3000)) { sat_trk = -1; sat_f.on = 0; return; }	// the dial moved: not ours any more
+	if (!rv.tx && (!radio_is_vfo() || rv.hz + 3000 < sat_hz || rv.hz > sat_hz + 3000)) { sat_trk = -1; sat_f.on = 0; radio_sat_tx_tone(-1); if (arm_keyed) { arm_keyed = 0; satarm_abort(&sat_arm); } return; }	// the dial moved: not ours any more
 	uint32_t dn, up; sat_dop(sat_trk, &dn, &up);
 	int busy = rv.tx;
 	int go = satf_step(&sat_f, sat_ms, sat_hz, dn, busy);
@@ -1939,7 +1961,11 @@ static void sat_page_track(const look_t *L)
 		p = put_s(p, "  "); p = put_u(p, (uint32_t)ps->max_el, 1, ' '); put_s(p, " deg");
 		gfx_text(&f_small, 16, 182, t, C_CYAN, C_CARD);
 	}
-	gfx_text(&f_small, 16, 206, d->note, C_DIM, C_CARD);
+	if (sat_tuned && sat_arm.arm_tone) {			// a repeater that sleeps: its arming
+		if (sat_arm.state == SATARM_SENDING) gfx_text(&f_small, 16, 206, "Arming: carrier on", C_RED, C_CARD);
+		else if (sat_arm.state == SATARM_ARMED) { satarm_out_t o = satarm_poll(&sat_arm, sat_ms); p = put_s(t, "Armed, "); p = put_u(p, o.armed_left_s / 60, 1, ' '); *p++ = ':'; p = put_u(p, o.armed_left_s % 60, 2, '0'); put_s(p, " left"); gfx_text(&f_small, 16, 206, t, C_GREEN, C_CARD); }
+		else gfx_text(&f_small, 16, 206, sat_arm.expired ? "Awake time over: 5 arms" : "5: arm the repeater", C_ORANGE, C_CARD);
+	} else gfx_text(&f_small, 16, 206, d->note, C_DIM, C_CARD);
 	{ uint32_t behind = rv.hz > dn ? rv.hz - dn : dn - rv.hz;
 		if (!sat_tuned) gfx_text(&f_small, 16, 228, "OK: tune the radio", C_ORANGE, C_CARD);
 		else if (rv.tx) gfx_text(&f_small, 16, 228, "Transmitting", C_RED, C_CARD);
@@ -2807,6 +2833,7 @@ static void app_key(int k)
 		if (sat_view >= 0) {
 			int pg = k == K_UP ? (sat_page + SP_N - 1) % SP_N : k == K_DOWN ? (sat_page + 1) % SP_N : k >= K_1 && k <= K_4 ? k - K_1 : -1;
 			if (k == K_OK) { sat_start(sat_view); sat_detail(0); }
+			else if (k == K_5 && sat_page == SP_TRACK) { sat_arm_key(); sat_detail(0); }
 			else if (pg >= 0) { sat_page = pg; sat_detail(1); }
 			return;
 		}

@@ -100,3 +100,8 @@ __attribute__((export_name("txhz"))) unsigned web_txhz(void) { return rv.tx_hz; 
 // the signal chart's data: f 0 readings, 1 highest dBm, 2 lowest dBm, 3 bins
 #include "../src/satsig.h"
 __attribute__((export_name("sat_sig"))) int web_sat_sig(int f) { extern satsig_t sat_sig_data; satsig_stats_t st; satsig_stats(&sat_sig_data, &st); return f == 0 ? st.samples : f == 1 ? st.hi : f == 2 ? st.lo : sat_sig_data.n; }
+uint16_t radio_tone(void); uint16_t radio_tx_tone(void);
+extern int sim_tx_tone;
+__attribute__((export_name("rxtone"))) int web_rxtone(void) { return radio_tone(); }	// the receive CTCSS the radio is set to (0.1 Hz)
+__attribute__((export_name("txtone"))) int web_txtone(void) { return radio_tx_tone(); }	// the CTCSS it would transmit with
+__attribute__((export_name("airtone"))) int web_airtone(void) { return sim_tx_tone; }	// the CTCSS the transmitter was last keyed with

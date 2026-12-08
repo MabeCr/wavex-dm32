@@ -270,3 +270,59 @@ test('the chart shows a gap where the radio was not following', async () => {
 	assert.ok(n > 40 && n < 80, `readings from the two stretches only: ${n}`);
 	look(r, 'chart with a gap');
 });
+
+// ---- the satellite uplink tone, and arming SO-50 ----
+async function so50() {
+	const r = await sat(19, 53, 30);
+	r.keys('DOWN', 'DOWN', 'OK');		// SO-50, the third row
+	return r;
+}
+test('a satellite: no tone on the receiver, the uplink tone on the transmitter', async () => {
+	const r = await so50();
+	assert.equal(r.x.txtone(), 0);
+	r.keys('OK'); r.tick(500);
+	assert.equal(r.x.rxtone(), 0, 'the downlink carries no tone: nothing to decode');
+	assert.equal(r.x.txtone(), 670, 'the uplink is sent with 67.0 Hz');
+	r.keys('BACK', 'BACK', 'BACK');
+	for (const k of ['1', '4', '6', '5', '2', '0', 'OK']) r.keys(k);	// the dial is turned: the satellite's tone goes
+	r.tick(1000);
+	assert.equal(r.x.txtone(), 0);
+});
+test('5 sends the arming carrier with 74.4 Hz for 2 s, then the contact tone is back', async () => {
+	const r = await so50();
+	r.keys('OK'); r.tick(500);
+	assert.equal(r.x.tx(), 0);
+	r.keys('5'); r.tick(300);
+	assert.equal(r.x.tx(), 1, 'the carrier is on the air');
+	assert.equal(r.x.airtone(), 744, 'with the arming tone');
+	look(r, 'arming');
+	r.tick(1000); assert.equal(r.x.tx(), 1, 'still on at 1.3 s');
+	r.tick(1000); assert.equal(r.x.tx(), 0, 'off after 2 s');
+	assert.equal(r.x.txtone(), 670, 'and contacts use 67.0 Hz again');
+	r.tick(10000);
+	look(r, 'armed');
+	r.tick(600000);
+	look(r, 'arming expired');
+	r.keys('5'); r.tick(300);
+	assert.equal(r.x.tx(), 1, 'arming again works');
+});
+test('5 does nothing before the radio is tuned, and a satellite that needs no arming says so', async () => {
+	const r = await so50();
+	r.keys('5'); r.tick(300);
+	assert.equal(r.x.tx(), 0, 'not tuned: no carrier');
+	look(r, 'arming needs tuning first', 0, 320);
+	const iss = await sat(19, 53, 30);
+	iss.keys('OK', 'OK'); iss.keys('5'); iss.tick(300);
+	assert.equal(iss.x.tx(), 0, 'the ISS needs none');
+	look(iss, 'arming not needed', 0, 320);
+});
+test('letting go of PTT during the carrier ends it, and the repeater is not counted as armed', async () => {
+	const r = await so50();
+	r.keys('OK'); r.tick(500); r.keys('5'); r.tick(300);
+	assert.equal(r.x.tx(), 1);
+	r.x.ptt(0); r.tick(500);
+	assert.equal(r.x.tx(), 0, 'PTT let go: carrier ends');
+	r.tick(5000);
+	assert.equal(r.x.tx(), 0, 'and it is not keyed again');
+	look(r, 'arming cut short');		// not armed: the repeater did not hear its 2 s
+});

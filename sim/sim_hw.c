@@ -73,7 +73,8 @@ void *sim_load(const char *path, long *n)
 #endif
 void rf_tune_tone(uint32_t hz, int wide, uint16_t t, uint16_t d) { sim_full_n++; rf_tune(hz, wide, t); }
 static int sim_tx;
-int rf_tx_on(uint32_t hz, int wide, int power, int tone, uint16_t value) { if ((hz >= 136000000 && hz <= 174000000) || (hz >= 400000000 && hz <= 480000000)) { sim_tx = 1; return 1; } return 0; }
+int sim_tx_tone, sim_tx_hz;	// what the transmitter was last keyed with: the CTCSS tone (0.1 Hz; 0 none) and the frequency
+int rf_tx_on(uint32_t hz, int wide, int power, int tone, uint16_t value) { sim_tx_tone = tone == 1 ? value : 0; sim_tx_hz = (int)hz; if ((hz >= 136000000 && hz <= 174000000) || (hz >= 400000000 && hz <= 480000000)) { sim_tx = 1; return 1; } return 0; }
 int tx_policy(void) { return 0; }
 int tx_policy_ok(uint32_t hz, int digital) { return (hz >= 144000000 && hz <= 148000000) || (hz >= 420000000 && hz <= 450000000) || (!digital && ((hz >= 462550000 && hz <= 462725000) || (hz >= 467550000 && hz <= 467725000))); }
 void rf_tx_off(void) { sim_tx = 0; }

@@ -10,6 +10,7 @@
 #include "../src/satpass.h"
 #include "../src/satfollow.h"
 #include "../src/satsig.h"
+#include "../src/satarm.h"
 uint32_t doppler(uint32_t hz, double rate_kms, int uplink);
 gps_t gps; saved_t saved;
 void settings_dirty(void) {}
@@ -200,9 +201,40 @@ static void sig_tests(void)
 	CHECK(!satsig_add(&s, aos + 0.9, -90));
 }
 
+static void arm_tests(void)
+{
+	const satarm_profile_t *so50 = satarm_find("SO-50");
+	CHECK(so50 && so50->arm_tone == 744 && so50->arm_ms == 2000 && so50->armed_s == 600);
+	CHECK(!satarm_find("ISS") && !satarm_find("AO-91") && !satarm_find(""));
+	satarm_t a; satarm_out_t o;
+	satarm_reset(&a, satarm_find("ISS"), 670);				// the ISS needs no arming: contacts use the tone at once
+	CHECK(!satarm_start(&a, 1000));
+	o = satarm_poll(&a, 1000); CHECK(!o.key && o.tone == 670 && o.armed_left_s == 0 && a.state == SATARM_IDLE);
+	satarm_reset(&a, so50, 670);						// SO-50: 2 s of carrier with 74.4 Hz, then ten minutes with 67.0
+	o = satarm_poll(&a, 500); CHECK(!o.key && o.tone == 670 && a.state == SATARM_IDLE);
+	CHECK(satarm_start(&a, 1000));
+	CHECK(!satarm_start(&a, 1500));						// already on the air
+	o = satarm_poll(&a, 1000); CHECK(o.key && o.tone == 744);
+	o = satarm_poll(&a, 2999); CHECK(o.key && o.tone == 744 && a.state == SATARM_SENDING);
+	o = satarm_poll(&a, 3000); CHECK(!o.key && o.tone == 670 && a.state == SATARM_ARMED && o.armed_left_s == 600);
+	o = satarm_poll(&a, 3000 + 599000); CHECK(o.armed_left_s == 1 && a.state == SATARM_ARMED);
+	o = satarm_poll(&a, 3000 + 600000); CHECK(o.armed_left_s == 0 && a.state == SATARM_IDLE && a.expired && o.tone == 670);
+	CHECK(satarm_start(&a, 700000) && !a.expired);				// arming again clears the expiry
+	satarm_reset(&a, so50, 670);						// the carrier cut short: not armed
+	CHECK(satarm_start(&a, 1000)); satarm_abort(&a);
+	o = satarm_poll(&a, 1500); CHECK(!o.key && a.state == SATARM_IDLE && !a.expired);
+	CHECK(satarm_start(&a, 2000)); satarm_poll(&a, 4000); satarm_abort(&a);	// aborting while armed changes nothing
+	CHECK(a.state == SATARM_ARMED);
+	CHECK(satarm_start(&a, 10000) && a.state == SATARM_SENDING);		// re-arming while armed starts a new carrier
+	satarm_reset(&a, so50, 670);						// across the millisecond clock's wrap
+	CHECK(satarm_start(&a, 0xFFFFFC00u));
+	o = satarm_poll(&a, 0xFFFFFF00u); CHECK(o.key);
+	o = satarm_poll(&a, 0x00000800u); CHECK(!o.key && a.state == SATARM_ARMED && o.armed_left_s == 599);
+}
+
 int main(void)
 {
-	clock_tests(); loc_tests(); pass_tests(); follow_tests(); sig_tests();
+	clock_tests(); loc_tests(); pass_tests(); follow_tests(); sig_tests(); arm_tests();
 	printf(bad ? "sat_test: %d FAILED\n" : "sat_test: all passed\n", bad);
 	return bad != 0;
 }

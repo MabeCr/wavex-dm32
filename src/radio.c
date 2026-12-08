@@ -273,6 +273,7 @@ static vote_t vt; static int voting, vote_fixed_tx = -1;	// vote scan (below)
 static uint32_t vfo_hz = 146520000, step_hz = 12500, b_hz = 462562500;
 static uint8_t vfo_wide = 1;
 static uint16_t vfo_tone;
+static int32_t vfo_txt = -1;		// a satellite split: the transmit tone alone (the downlink has none), -1 the VFO tone both ways
 static int32_t vfo_offset;
 static int vfo_dmr, vfo_cc = 1, vfo_ts = 1;
 static uint32_t vfo_tg = 91;
@@ -299,7 +300,7 @@ uint32_t radio_step_hz(void) { return step_hz; }
 void radio_set_step(uint32_t hz) { step_hz = hz; }
 int radio_wide(void) { return vfo ? vfo_wide : zone_chan(zone, idx)->wide; }
 uint16_t radio_tone(void) { return vfo ? vfo_tone : zone_chan(zone, idx)->rx_tone; }
-uint16_t radio_tx_tone(void) { return vfo ? vfo_tone : zone_chan(zone, idx)->tx_tone; }
+uint16_t radio_tx_tone(void) { return vfo ? (vfo_txt >= 0 ? (uint16_t)vfo_txt : vfo_tone) : zone_chan(zone, idx)->tx_tone; }
 static void tune(void);
 // Repeater helpers: reverse listens on the repeater's input and talks on its output; talkaround talks on the output
 // frequency itself (direct, past the repeater). Both only on a channel or VFO with a split
@@ -653,7 +654,8 @@ void radio_step(int dir)
 	tune(); remember();
 }
 void radio_set_wide(int w) { vfo_wide = (uint8_t)w; if (vfo) tune(); }
-void radio_set_tone(uint16_t t) { vfo_tone = t; if (vfo) tune(); }
+void radio_set_tone(uint16_t t) { vfo_tone = t; vfo_txt = -1; if (vfo) tune(); }
+void radio_sat_tx_tone(int t) { vfo_txt = t < 0 ? -1 : t; }
 // The Call app: what the radio was on, kept while it sits on the call channel, then put back
 static struct { int vfo, zone, idx, dmr, cc, ts, ssb, rpt; uint32_t hz, tg; int32_t offs; uint16_t tone; } before;
 void radio_call_channel(uint32_t hz, int cc, int ts, uint32_t tg)
@@ -661,7 +663,7 @@ void radio_call_channel(uint32_t hz, int cc, int ts, uint32_t tg)
 	before.vfo = vfo; before.zone = zone; before.idx = idx; before.dmr = vfo_dmr; before.cc = vfo_cc; before.ts = vfo_ts;
 	before.ssb = vfo_ssb; before.rpt = rpt_mode; before.hz = vfo_hz; before.tg = vfo_tg; before.offs = vfo_offset; before.tone = vfo_tone;
 	if (scanning) radio_scan(0);
-	vfo = 1; vfo_hz = hz; vfo_offset = 0; vfo_tone = 0; rpt_mode = 0; vfo_ssb = 0;
+	vfo = 1; vfo_hz = hz; vfo_offset = 0; vfo_tone = 0; vfo_txt = -1; rpt_mode = 0; vfo_ssb = 0;
 	vfo_dmr = 1; vfo_cc = cc; vfo_ts = ts; vfo_tg = tg;
 	tune(); view();
 }
@@ -673,7 +675,7 @@ void radio_call_restore(void)
 }
 void radio_split(uint32_t rx, uint32_t tx, uint16_t tone)	// VFO on rx, transmitting on tx (satellites)
 {
-	vfo = 1; vfo_hz = rx; vfo_offset = (int32_t)tx - (int32_t)rx; vfo_tone = tone;
+	vfo = 1; vfo_hz = rx; vfo_offset = (int32_t)tx - (int32_t)rx; vfo_tone = 0; vfo_txt = tone;	// the tone is for the uplink only
 	tune();
 }
 
