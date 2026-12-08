@@ -28,6 +28,7 @@
 #include "heard.h"
 #include "satclk.h"
 #include "satfollow.h"
+#include "satsig.h"
 #include "satloc.h"
 #include "codec.h"
 #include "dmr.h"
@@ -1857,7 +1858,7 @@ static void sat_row(int i, char *a, char *b)
 // the satellite's screens: Track (look angles and the Doppler-corrected frequencies), Sky (the pass on a polar plot,
 // north up, east right) and Passes (the next few). Up / Down or 1 2 3 change the page; OK tunes the radio.
 static int sat_page;
-enum { SP_TRACK, SP_SKY, SP_PASSES, SP_N };
+enum { SP_TRACK, SP_SKY, SP_PASSES, SP_CHART, SP_N };
 static const char *compass(double az) { static const char *n[] = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" }; return n[((int)((az + 22.5) / 45)) & 7]; }
 static char *put_day(char *p, double jd)	// "Today", "Tomorrow" or the weekday, local
 {
@@ -1870,7 +1871,7 @@ static char *put_day(char *p, double jd)	// "Today", "Tomorrow" or the weekday, 
 }
 static void sat_dots(void)
 {
-	for (int i = 0; i < SP_N; i++) gfx_round(SAFE_W / 2 + (i - 1) * 16 - 3, 256, 6, 6, 3, i == sat_page ? C_TEXT : C_SEP, C_CARD);
+	for (int i = 0; i < SP_N; i++) gfx_round(SAFE_W / 2 + (2 * i - (SP_N - 1)) * 8 - 3, 256, 6, 6, 3, i == sat_page ? C_TEXT : C_SEP, C_CARD);
 }
 static satf_t sat_f;
 static uint32_t sat_ms, sat_hz;		// a clock for the follower, and the receive frequency it last set
@@ -1886,9 +1887,24 @@ static void sat_start(int i)		// OK: the VFO on the satellite's corrected freque
 	radio_split(dn, up, satdefs[i].tone);
 	sat_trk = i; sat_hz = dn; sat_f.on = 1; sat_f.last_ms = 0; satf_retuned(&sat_f, sat_ms);
 }
+satsig_t sat_sig_data; static int sig_sat = -1;
+#define sig sat_sig_data	// the signal over the pass of the tracked satellite
+static void sat_sig_tick(uint32_t ms)		// a reading every 2 s while following, from half a minute before the rise to half a minute after the set
+{
+	static uint32_t acc;
+	if ((acc += ms) < SATSIG_STEP_S * 1000u) return;
+	acc = 0;
+	if (sat_trk < 0 || rv.tx || !sat_ready()) return;
+	const pass_t *p = &plist[sat_trk][0];
+	double now = jd_now(), pad = SATSIG_PAD_S / 86400.0;
+	if (p->state != 2 || now < p->rise_jd - pad) return;
+	if (sig_sat != sat_trk || !satsig_is(&sig, p->rise_jd, p->set_jd)) { satsig_reset(&sig, p->rise_jd, p->set_jd); sig_sat = sat_trk; }
+	satsig_add(&sig, now, rf.dbm);
+}
 static void sat_follow_tick(uint32_t ms)	// whatever screen is up: keep the radio on the Doppler-corrected frequencies
 {
 	static uint32_t acc;
+	sat_sig_tick(ms);
 	sat_ms += ms;
 	if ((acc += ms) < 250 || sat_trk < 0) return;
 	acc = 0;
@@ -2014,6 +2030,46 @@ static void sat_page_sky(const look_t *L)
 	}
 }
 
+// -- the signal over the pass --
+static void sat_page_chart(void)
+{
+	char t[40], *p;
+	gfx_fill(10, 54, 200, 198, C_CARD);
+	const int X0 = 40, X1 = 204, Y0 = 70, Y1 = 196;		// the plot box
+	if (sig_sat != sat_view || !sig.n) {
+		gfx_text_c(&f_small, SAFE_W / 2, 110, "No signal readings yet", C_DIM, C_CARD);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 136, "OK tunes the radio and follows the", C_DIM, C_CARD);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 152, "satellite; its signal is charted", C_DIM, C_CARD);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 168, "from half a minute before the rise", C_DIM, C_CARD);
+		return;
+	}
+	satsig_stats_t st; satsig_stats(&sig, &st);
+	int16_t lo, hi; satsig_range(&st, &lo, &hi);
+	for (int d = -((-lo) / 10) * 10; d <= hi; d += 10) {			// a line every 10 dB, labelled
+		int y = Y1 - (d - lo) * (Y1 - Y0) / (hi - lo);
+		gfx_fill(X0, y, X1 - X0, 1, C_SEP);
+		p = t; if (d < 0) { *p++ = '-'; p = put_u(p, (uint32_t)-d, 1, ' '); } else p = put_u(p, (uint32_t)d, 1, ' ');
+		gfx_text_r(&f_tiny, X0 - 4, y - 6, t, C_DIM, C_CARD);
+	}
+	int n = sig.n, w = X1 - X0;
+	int xa = X0 + (int)((sig.aos - sig.t0) / (sig.los + SATSIG_PAD_S / 86400.0 - sig.t0) * w), xl = X0 + (int)((sig.los - sig.t0) / (sig.los + SATSIG_PAD_S / 86400.0 - sig.t0) * w);
+	gfx_fill(xa, Y0, 1, Y1 - Y0, C_ORANGE); gfx_fill(xl, Y0, 1, Y1 - Y0, C_RED);	// the rise and the set
+	int px = -1, py = 0;
+	for (int i = 0; i < n; i++) {
+		if (!satsig_has(&sig, i)) { px = -1; continue; }
+		int d = satsig_dbm(&sig, i); if (d < lo) d = lo; if (d > hi) d = hi;
+		int x = X0 + i * (w - 1) / (n > 1 ? n - 1 : 1), y = Y1 - (d - lo) * (Y1 - Y0) / (hi - lo);
+		if (px >= 0) gline(px, py, x, y, C_GREEN, 1); else gfx_fill(x - 1, y - 1, 3, 3, C_GREEN);	// a gap in the readings is left a gap
+		px = x; py = y;
+	}
+	if (st.any) {
+		p = put_s(t, "Peak "); *p++ = '-'; p = put_u(p, (uint32_t)(-st.hi), 1, ' '); p = put_s(p, " dBm  "); put_local(p, st.hi_jd);
+		gfx_text_c(&f_small, SK_CX, 206, t, C_GREEN, C_CARD);
+	} else gfx_text_c(&f_small, SK_CX, 206, "Nothing heard yet", C_DIM, C_CARD);
+	p = put_s(t, "Rise "); p = put_local(p, sig.aos); p = put_s(p, "   Set "); put_local(p, sig.los);
+	gfx_text_c(&f_tiny, SK_CX, 228, t, C_DIM, C_CARD);
+}
+
 static void sat_page_passes(void)
 {
 	char t[40], *p;
@@ -2042,12 +2098,12 @@ static void sat_detail(int full)
 	if (full) {
 		app_title(d->name);
 		gfx_round(CARD_X, 52, CARD_W, 214, 14, C_CARD, C_BG);
-		gfx_text_c(&f_tiny, SAFE_W / 2, 270, sat_page == SP_SKY ? "Up/Down: page   OK: tune" : "Up/Down or 1 2 3: page   OK: tune", C_DIM, C_BG);
+		gfx_text_c(&f_tiny, SAFE_W / 2, 270, sat_page == SP_SKY ? "Up/Down: page   OK: tune" : "Up/Down or 1-4: page   OK: tune", C_DIM, C_BG);
 	}
 	if (!sat_ready()) { gfx_text_c(&f_small, SAFE_W / 2, 120, "Needs a GPS fix once", C_DIM, C_CARD); return; }
 	look_t L;
 	look(&sats[sat_view], jd_now(), obs_lat(), obs_lon(), 0.05, &L);
-	if (sat_page == SP_SKY) sat_page_sky(&L); else if (sat_page == SP_PASSES) sat_page_passes(); else sat_page_track(&L);
+	if (sat_page == SP_SKY) sat_page_sky(&L); else if (sat_page == SP_PASSES) sat_page_passes(); else if (sat_page == SP_CHART) sat_page_chart(); else sat_page_track(&L);
 	sat_dots();
 }
 // ---- Place and time: typed in for when the GPS has not given them (a GPS fix or time always wins) ----
@@ -2749,7 +2805,7 @@ static void app_key(int k)
 		if (sat_set) { satset_key(k); return; }
 		if (sat_view < 0 && (k == K_STAR || k == K_HASH)) { sat_set = k == K_STAR ? 1 : 2; if (sat_set == 1) { ps_glen = ps_nlen[0] = ps_nlen[1] = 0; ps_grid[0] = ps_num[0][0] = ps_num[1][0] = 0; ps_field = 0; } else { ts_len = 0; ts_buf[0] = 0; } tap_key = 0; satset_draw(); return; }
 		if (sat_view >= 0) {
-			int pg = k == K_UP ? (sat_page + SP_N - 1) % SP_N : k == K_DOWN ? (sat_page + 1) % SP_N : k >= K_1 && k <= K_3 ? k - K_1 : -1;
+			int pg = k == K_UP ? (sat_page + SP_N - 1) % SP_N : k == K_DOWN ? (sat_page + 1) % SP_N : k >= K_1 && k <= K_4 ? k - K_1 : -1;
 			if (k == K_OK) { sat_start(sat_view); sat_detail(0); }
 			else if (pg >= 0) { sat_page = pg; sat_detail(1); }
 			return;

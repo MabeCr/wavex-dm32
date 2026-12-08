@@ -9,6 +9,7 @@
 #include "../src/satloc.h"
 #include "../src/satpass.h"
 #include "../src/satfollow.h"
+#include "../src/satsig.h"
 uint32_t doppler(uint32_t hz, double rate_kms, int uplink);
 gps_t gps; saved_t saved;
 void settings_dirty(void) {}
@@ -173,9 +174,35 @@ static void follow_tests(void)
 	CHECK(min_gap >= SATF_MIN_MS);
 }
 
+static void sig_tests(void)
+{
+	static satsig_t s; satsig_stats_t st; int16_t lo, hi;
+	double aos = jd_of(2026, 12, 6, 16, 39, 0), los = aos + 9.0 / 1440;
+	satsig_reset(&s, aos, los);
+	CHECK(s.n == (9 * 60 + 60) / 2 + 1);					// the pass and 30 s each side, a bin every 2 s
+	CHECK(satsig_is(&s, aos, los) && !satsig_is(&s, aos, los + 1.0 / 1440));
+	satsig_stats(&s, &st); CHECK(!st.any);
+	satsig_range(&st, &lo, &hi); CHECK(lo == -130 && hi == -80);		// nothing read: the default span
+	CHECK(satsig_add(&s, aos, -100));
+	CHECK(!satsig_add(&s, aos - 31.0 / 86400, -90) && !satsig_add(&s, los + 40.0 / 86400, -90));	// outside the window
+	CHECK(satsig_add(&s, aos + 61.0 / 86400, -88) && satsig_add(&s, aos + 61.6 / 86400, -95));	// one bin: the higher is kept
+	CHECK(satsig_dbm(&s, 45) == -88 && satsig_has(&s, 45) && !satsig_has(&s, 44));
+	CHECK(satsig_add(&s, aos + 121.0 / 86400, -300) && satsig_dbm(&s, 75) == -140);	// clamped
+	satsig_stats(&s, &st);
+	CHECK(st.any && st.samples == 3 && st.hi == -88 && st.lo == -140);
+	CHECK(fabs(st.hi_jd - (aos + 60.0 / 86400)) < 1e-9);
+	satsig_range(&st, &lo, &hi); CHECK(lo == -140 && hi == -80);		// the highest (-88) rounded up to -85, then 5 dB more; the floor -140
+	satsig_stats(&s, &st); st.lo = -92; st.hi = -90; satsig_range(&st, &lo, &hi);
+	CHECK(hi - lo >= 20 && lo <= -95 && hi >= -85);				// a narrow spread is widened to 20 dB
+	st.lo = st.hi = -35; satsig_range(&st, &lo, &hi); CHECK(hi == -30 && hi - lo == 20);	// the ceiling
+	// a long pass cannot overrun the bins
+	satsig_reset(&s, aos, aos + 1.0); CHECK(s.n == SATSIG_MAX);
+	CHECK(!satsig_add(&s, aos + 0.9, -90));
+}
+
 int main(void)
 {
-	clock_tests(); loc_tests(); pass_tests(); follow_tests();
+	clock_tests(); loc_tests(); pass_tests(); follow_tests(); sig_tests();
 	printf(bad ? "sat_test: %d FAILED\n" : "sat_test: all passed\n", bad);
 	return bad != 0;
 }

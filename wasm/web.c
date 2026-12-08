@@ -97,3 +97,6 @@ uint32_t doppler(uint32_t hz, double rate_kms, int uplink);
 __attribute__((export_name("sat_want"))) unsigned web_sat_want(int i, int up)	// the corrected frequency the satellite needs now
 { double j = 0, la = 0, lo = 0; satclk_jd(&j); satloc_get(&la, &lo); look_t L; look(&sats[i], j, la, lo, 0.05, &L); return doppler(up ? satdefs[i].up : satdefs[i].down, L.rate_kms, up); }
 __attribute__((export_name("txhz"))) unsigned web_txhz(void) { return rv.tx_hz; }	// the transmit frequency the radio would use (the split)
+// the signal chart's data: f 0 readings, 1 highest dBm, 2 lowest dBm, 3 bins
+#include "../src/satsig.h"
+__attribute__((export_name("sat_sig"))) int web_sat_sig(int f) { extern satsig_t sat_sig_data; satsig_stats_t st; satsig_stats(&sat_sig_data, &st); return f == 0 ? st.samples : f == 1 ? st.hi : f == 2 ? st.lo : sat_sig_data.n; }

@@ -75,20 +75,22 @@ test('the clock keeps counting between GPS times, and the GPS puts it right', as
 	assert.ok(Math.abs(r.x.sat_jd() - jd(2026, 12, 6, 12, 5, 0.1)) * 86400 < 1, 'put right by the GPS');
 });
 
-test('the pages: Track, Sky and Passes, by Up / Down and by 1 2 3', async () => {
+test('the pages: Track, Sky, Passes and Chart, by Up / Down and by 1 2 3 4', async () => {
 	const r = await sat(19, 56);
 	r.keys('OK');
-	const dots = () => region(r.fb(), 254, 264);		// which of the three page dots is lit
+	const dots = () => region(r.fb(), 254, 264);		// which of the four page dots is lit
 	const pages = [];
 	pages.push(look(r, 'track page')); const d0 = dots();
 	r.keys('DOWN'); r.tick(500); pages.push(look(r, 'sky page up now')); const d1 = dots();
 	r.keys('DOWN'); r.tick(500); pages.push(look(r, 'passes page')); const d2 = dots();
-	assert.equal(new Set(pages).size, 3, 'three different pages');
-	assert.equal(new Set([d0, d1, d2]).size, 3, 'with a dot for each');
+	r.keys('DOWN'); r.tick(500); pages.push(look(r, 'chart page')); const d3 = dots();
+	assert.equal(new Set(pages).size, 4, 'four different pages');
+	assert.equal(new Set([d0, d1, d2, d3]).size, 4, 'with a dot for each');
 	r.keys('DOWN'); r.tick(500); assert.equal(dots(), d0, 'Down from the last wraps to the first');
-	r.keys('UP'); r.tick(500); assert.equal(dots(), d2, 'Up goes back, round the other way');
+	r.keys('UP'); r.tick(500); assert.equal(dots(), d3, 'Up goes back, round the other way');
 	r.keys('2'); r.tick(500); assert.equal(dots(), d1, '2 is the sky');
 	r.keys('3'); r.tick(500); assert.equal(dots(), d2, '3 is the passes');
+	r.keys('4'); r.tick(500); assert.equal(dots(), d3, '4 is the chart');
 	r.keys('1'); r.tick(500); assert.equal(dots(), d0, '1 is the track');
 	r.keys('2'); r.tick(500);
 	assert.notEqual(region(r.fb(), 54, 250), pages[1], 'the sky has moved on from when it was first looked at');
@@ -223,4 +225,48 @@ test('the status bar clock follows the counted clock when the GPS has not given 
 	assert.equal(region(typed.fb(), ...TIME), region(gps.fb(), ...TIME), 'the same local time as the GPS gives (16:30 UTC)');
 	typed.tick(60000);
 	assert.notEqual(region(typed.fb(), ...TIME), region(gps.fb(), ...TIME), 'and it counts on');
+});
+
+// ---- the signal over the pass ----
+test('while following, the signal is charted every 2 s; viewing alone charts nothing', async () => {
+	const r = await follow();
+	r.x.stations(1); r.x.station(0, 437800000, -80);
+	r.tick(20000);
+	assert.equal(r.x.sat_sig(0), 0, 'not following: no readings');
+	r.keys('4'); r.tick(300);
+	const empty = look(r, 'chart empty');
+	r.keys('1', 'OK'); r.tick(180000);
+	assert.ok(Math.abs(r.x.sat_sig(0) - 90) <= 3, `a reading every 2 s: ${r.x.sat_sig(0)}`);
+	assert.ok(r.x.sat_sig(1) <= -80 && r.x.sat_sig(1) > -95, `the highest is the station's level: ${r.x.sat_sig(1)}`);
+	assert.ok(r.x.sat_sig(2) <= r.x.sat_sig(1));
+	r.keys('4'); r.tick(300);
+	const chart = look(r, 'chart after 3 min');
+	assert.notEqual(chart, empty);
+	r.tick(120000);
+	r.keys('4'); r.keys('4'); r.tick(300);					// off the page and back: the line goes on
+	assert.ok(r.x.sat_sig(0) > 120);
+});
+test('a gap in the following leaves a gap in the chart', async () => {
+	const r = await follow();
+	r.x.stations(1); r.x.station(0, 437800000, -80);
+	r.keys('OK'); r.tick(60000);
+	const a = r.x.sat_sig(0);
+	r.keys('BACK', 'BACK', 'BACK');
+	for (const k of ['1', '4', '6', '5', '2', '0', 'OK']) r.keys(k);	// the dial is turned: following stops
+	r.tick(60000);
+	assert.equal(r.x.sat_sig(0), a, 'nothing read while not following');
+});
+
+test('the chart shows a gap where the radio was not following', async () => {
+	const r = await follow();
+	r.x.stations(1); r.x.station(0, 437800000, -80);
+	r.keys('OK'); r.tick(60000);
+	r.keys('BACK', 'BACK', 'BACK');
+	for (const k of ['1', '4', '6', '5', '2', '0', 'OK']) r.keys(k);	// the dial is turned: following stops
+	r.tick(60000);
+	r.x.open(SAT); r.tick(100); r.keys('DOWN', 'OK', 'OK'); r.tick(60000);	// and starts again
+	r.keys('4'); r.tick(300);
+	const n = r.x.sat_sig(0);
+	assert.ok(n > 40 && n < 80, `readings from the two stretches only: ${n}`);
+	look(r, 'chart with a gap');
 });
