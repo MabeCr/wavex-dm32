@@ -184,14 +184,29 @@ static int addr(uint8_t *p, const char *call, int ssid, int last)
 }
 static char *num(char *p, int32_t v, int digits) { for (int i = digits - 1; i >= 0; i--) { p[i] = (char)('0' + v % 10); v /= 10; } return p + digits; }
 
-int aprs_beacon(const char *call, int ssid, int32_t lat_e5, int32_t lon_e5, const char *comment)
+static const uint32_t region_hz[APRS_REGIONS] = { 144390000, 144800000, 145175000, 144575000, 144660000, 144640000, 145825000, 437550000 };
+static const char *const path_text[APRS_PATHS] = { "", "WIDE1-1", "WIDE1-1,WIDE2-1", "WIDE2-1", "WIDE2-2", "ARISS" };
+static int cur_region, cur_path = APRS_PATH_W1W2;
+uint32_t aprs_region_hz(int r) { return r >= 0 && r < APRS_REGIONS ? region_hz[r] : region_hz[0]; }
+const char *aprs_path_text(int p) { return p >= 0 && p < APRS_PATHS ? path_text[p] : ""; }
+void aprs_set(int region, int path) { cur_region = region >= 0 && region < APRS_REGIONS ? region : 0; cur_path = path >= 0 && path < APRS_PATHS ? path : APRS_PATH_W1W2; }
+uint32_t aprs_hz(void) { return region_hz[cur_region]; }
+int aprs_frame(uint8_t *f, int max, const char *call, int ssid, int32_t lat_e5, int32_t lon_e5, const char *comment)
 {
-	static uint8_t f[160];
+	if (max < 100) return 0;
+	const char *path = path_text[cur_path];
 	int n = 0;
 	n += addr(f + n, "APWVX1", 0, 0);	// destination: WaveX (experimental APZ-style)
-	n += addr(f + n, call, ssid, 0);
-	n += addr(f + n, "WIDE1", 1, 0);
-	n += addr(f + n, "WIDE2", 1, 1);
+	n += addr(f + n, call, ssid, !*path);
+	for (const char *s = path; *s; ) {	// the path: digipeaters, "NAME-n" each, comma between
+		char nm[7]; int i = 0, sub = 0;
+		while (*s && *s != ',' && *s != '-' && i < 6) nm[i++] = *s++;
+		nm[i] = 0;
+		if (*s == '-') { s++; while (*s >= '0' && *s <= '9') sub = sub * 10 + (*s++ - '0'); }
+		while (*s && *s != ',') s++;
+		if (*s == ',') s++;
+		n += addr(f + n, nm, sub, !*s);
+	}
 	f[n++] = 0x03; f[n++] = 0xF0;
 	char *p = (char *)f + n, *start = p;
 	*p++ = '!';
@@ -204,14 +219,20 @@ int aprs_beacon(const char *call, int ssid, int32_t lat_e5, int32_t lon_e5, cons
 	*p++ = '[';			// symbol: a person on foot (handheld)
 	for (int i = 0; comment[i] && p - start < 60; i++) *p++ = comment[i];
 	n += (int)(p - start);
-	return aprs_send_raw(f, n);
+	return n;
 }
+int aprs_beacon(const char *call, int ssid, int32_t lat_e5, int32_t lon_e5, const char *comment)
+{
+	static uint8_t f[160];
+	return aprs_send_raw(f, aprs_frame(f, sizeof f, call, ssid, lat_e5, lon_e5, comment));
+}
+static uint8_t f[340]; static int sent_n;	// the frame being sent (and the last one sent)
+const uint8_t *aprs_sent(int *n) { *n = sent_n; return f; }
 int aprs_send_raw(const uint8_t *frame, int len)	// an AX.25 frame (no FCS) as 1200 baud AFSK
 {
-	static uint8_t f[340];
 	if (len < 16 || len > 330) return 0;
 	for (int i = 0; i < len; i++) f[i] = frame[i];
-	int n = len;
+	int n = len; sent_n = len;
 	uint16_t c = fcs(f, n);
 	f[n++] = (uint8_t)c; f[n++] = (uint8_t)(c >> 8);
 	tone_hi = 0;

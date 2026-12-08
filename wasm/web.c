@@ -91,6 +91,11 @@ __attribute__((export_name("sat_place"))) void web_sat_place(int la, int lo) { s
 __attribute__((export_name("sat_src"))) int web_sat_src(void) { double j, a, b; return satclk_jd(&j) | satloc_get(&a, &b) << 4; }	// clock source | place source << 4
 __attribute__((export_name("sat_jd"))) double web_sat_jd(void) { double j = 0; satclk_jd(&j); return j; }
 int ui_alarm_count(void);
+extern int sim_tx_hz;
+const uint8_t *aprs_sent(int *n);
+__attribute__((export_name("air_hz"))) unsigned web_air_hz(void) { return (unsigned)sim_tx_hz; }	// the frequency the transmitter was last keyed on
+__attribute__((export_name("aprs_len"))) int web_aprs_len(void) { int n; aprs_sent(&n); return n; }	// the last APRS frame sent, byte by byte
+__attribute__((export_name("aprs_byte"))) int web_aprs_byte(int i) { int n; return aprs_sent(&n)[i]; }
 __attribute__((export_name("alarms"))) int web_alarms(void) { return ui_alarm_count(); }
 __attribute__((export_name("sat_n"))) int web_sat_n(void) { return nsats; }
 // field: 0 rise (Julian date), 1 set, 2 peak elevation, 3 state of the first pass

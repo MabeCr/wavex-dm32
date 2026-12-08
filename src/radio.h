@@ -154,7 +154,7 @@ void radio_call_restore(void);		// and back	// the Call app: PTT makes a private
 int radio_call_ready(void);		// DMR on and an ID set
 int radio_call_secure(void);		// the call's voice goes encrypted (a privacy key on, not a ham band)
 int radio_call_signal(uint32_t dst, char kind);	// R ring, A answer, D decline, E end	// DMR text in DMR, else a WaveX text
-int radio_aprs_raw(const uint8_t *f, int n);	// KISS: an AX.25 frame from the PC out on 144.390
+int radio_aprs_raw(const uint8_t *f, int n);	// KISS: an AX.25 frame from the PC out on the APRS frequency
 void radio_hotspot(int on, uint32_t hz, int cc);	// hotspot mode: DMR receive on hz (0: back to the channel)
 int radio_power(void);
 // 1.1

@@ -188,12 +188,14 @@ static const char *const v_mode[] = { "FM", "DMR", "NXDN", "P25", "NXDN96", "dPM
 static const char *const v_cc[] = { "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15" };
 static const char *const v_ts[] = { "TS 1", "TS 2" };
 static const char *const v_tg[] = { "91", "93", "3100", "92", "95", "8", "9", "2", "310", "311", "9990", "9998", "Custom" };
+static const char *const v_aprsfreq[] = { "144.390", "144.800", "145.175", "144.575", "144.660", "144.640", "ISS VHF", "ISS UHF" };	// N America, Europe, Australia, New Zealand, Japan, China; the ISS's 145.825 and 437.550
+static const char *const v_aprspath[] = { "None", "WIDE1-1", "1-1, 2-1", "WIDE2-1", "WIDE2-2", "ARISS" };	// "1-1, 2-1": WIDE1-1,WIDE2-1
 static const uint32_t tg_ids[] = { 91, 93, 3100, 92, 95, 8, 9, 2, 310, 311, 9990, 9998, 0 };
 #define TG_CUSTOM 12
 #define TG_OF(v) ((v) == TG_CUSTOM ? custom_tg() : tg_ids[(v)])
 enum { SET_MODE, SET_SQ, SET_STEP, SET_BW, SET_OFFS, SET_TONE, SET_DCS, SET_CC, SET_TS, SET_TG, SET_POWER, SET_TOT, SET_ROGER, SET_BUSY, SET_MIC,
        SET_LIGHT, SET_GPS, SET_TZ, SET_HOURS, SET_VOX, SET_DECODE, SET_MDC, SET_PERMIT, SET_PORT, SET_TRUNK, SET_ROAM, SET_TEXTBG, SET_BOOTSND, SET_THEME, SET_AUTOLOCK, SET_PIN, SET_DLEVEL, SET_APO, SET_LATCH, SET_CALLCH, SET_SCANRES, SET_SCANBOOT, SET_BTRIM, SET_AUTOOFS, SET_WIDERX, SET_SHAREPOS, SET_SK2, SET_TRIM, SET_BRIGHT, SET_DIM, SET_ENDBEEP,
-       SET_SCANALL, SET_PRIOW, SET_SAVER, SET_SLEEP, SET_WXALERT, SET_TRACK, SET_SATALARM, SET_TALIAS, SET_SK1K, SET_SK1L, SET_SK2L, SET_P1L, SET_P2L, SET_WDOG, SET_FLIP, SET_ABOUT, NSET };
+       SET_SCANALL, SET_PRIOW, SET_SAVER, SET_SLEEP, SET_WXALERT, SET_TRACK, SET_SATALARM, SET_TALIAS, SET_SK1K, SET_SK1L, SET_SK2L, SET_P1L, SET_P2L, SET_WDOG, SET_FLIP, SET_APRSFREQ, SET_APRSPATH, SET_ABOUT, NSET };
 static setting_t settings[NSET] = {
 	[SET_MODE] = { "Mode", IC_RADIO, C_BLUE, 10, v_mode, 0 },
 	[SET_SQ] = { "Squelch", IC_SCOPE, C_BLUE, 10, v_sq, 2 },
@@ -234,6 +236,8 @@ static setting_t settings[NSET] = {
 	[SET_SAVER] = { "Battery saver", IC_TOOLS, C_GREEN, 2, v_onoff, 0 },
 	[SET_SLEEP] = { "Sleep timer", IC_RECENT, C_PURPLE, 5, v_sleep, 0 },
 	[SET_WDOG] = { "Watchdog", IC_TOOLS, C_RED, 2, v_onoff, 0 },
+	[SET_APRSFREQ] = { "APRS on", IC_APRS, C_GREEN, 8, v_aprsfreq, 0 },
+	[SET_APRSPATH] = { "APRS via", IC_APRS, C_GREEN, 6, v_aprspath, 2 },
 	[SET_FLIP] = { "Flip screen", IC_SETTINGS, C_PURPLE, 2, v_onoff, 0 },
 	[SET_WXALERT] = { "Weather alert", IC_WEATHER, C_ORANGE, 2, v_onoff, 0 },
 	[SET_TRACK] = { "GPS track", IC_GPS, C_BLUE, 5, v_track, 0 },
@@ -320,6 +324,7 @@ static void settings_apply(int i)	// a row's value to the radio, and kept for th
 		break;
 	case SET_PORT: port_set_mode(v); if (!restoring) toast(v == PORT_HOTSPOT ? "Hotspot: start MMDVMHost / Pi-Star on the cable" : v == PORT_KISS ? "KISS TNC: APRS heard goes to the PC" : v == PORT_CAT ? "CAT on: hamlib model 2014" : v == PORT_NMEA ? "GPS sentences out of the cable" : "PC link: the WaveX PC page can connect"); break;
 	case SET_VOX: case SET_DECODE: case SET_MDC: case SET_PERMIT: analog_apply(); break;
+	case SET_APRSFREQ: case SET_APRSPATH: aprs_set(settings[SET_APRSFREQ].v, settings[SET_APRSPATH].v); break;
 	case SET_FLIP: disp_flip(v); if (!restoring) theme_redraw = 1; break;	// a radio worn upside down: the picture turned 180 degrees
 	case SET_THEME: gfx_theme(v == 8 ? (rv.hour >= 7 && rv.hour < 19 ? 3 : 0) : v); if (!restoring) theme_redraw = 1; break;	// Auto: Light by day, WaveX at night	// the whole screen in the new colours
 	case SET_DLEVEL: voice_agc(v); break;
@@ -1753,7 +1758,7 @@ static void aprs_draw(void)
 	}
 	list_draw("APRS", "");
 	lst_small = 1;
-	if (!nstations) empty_card(IC_APRS, C_GREEN, "Listening on 144.390", "Stations show here when heard");
+	if (!nstations) { uint32_t h = aprs_hz(); char lt[28], *q = put_s(lt, "Listening on "); q = put_u(q, h / 1000000, 1, ' '); *q++ = '.'; put_u(q, h / 1000 % 1000, 3, '0'); empty_card(IC_APRS, C_GREEN, lt, "Stations show here when heard"); }
 	gfx_fill(0, 268, SAFE_W, 42, C_BG);
 	p = put_s(t, saved.call[0] ? saved.call : "No callsign"); p = put_s(p, "   beacon "); put_s(p, saved.beacon && saved.beacon < 6 ? v_beacon[saved.beacon] : "off");
 	gfx_text_c(&f_tiny, SAFE_W / 2, 270, t, C_CYAN, C_BG);
@@ -1762,7 +1767,7 @@ static void aprs_draw(void)
 static void aprs_open(void)
 {
 	call_edit = 0;
-	if (rf.hz != 144390000) radio_vfo(144390000);	// the APRS frequency
+	if (rf.hz != aprs_hz()) radio_vfo(aprs_hz());	// the APRS frequency
 	radio_decoders(DEC_APRS);
 	list_set(nstations, 0, aprs_row);
 	lst_small = 1;
@@ -2897,7 +2902,7 @@ static const color_t grp_color[] = { C_BLUE, C_PINK, C_PURPLE, C_ORANGE, C_RED, 
 static const int8_t grp_rows[][14] = {
 	{ SET_MODE, SET_SQ, SET_STEP, SET_BW, SET_OFFS, SET_AUTOOFS, SET_POWER, SET_TOT, SET_BUSY, -1 },
 	{ SET_TONE, SET_DCS, SET_ROGER, SET_MIC, SET_VOX, SET_MDC, -1 },
-	{ SET_CC, SET_TS, SET_TG, SET_TRUNK, SET_ROAM, SET_PERMIT, SET_DLEVEL, SET_DECODE, SET_CALLCH, SET_SHAREPOS, SET_TALIAS, -1 },
+	{ SET_CC, SET_TS, SET_TG, SET_TRUNK, SET_ROAM, SET_PERMIT, SET_DLEVEL, SET_DECODE, SET_CALLCH, SET_SHAREPOS, SET_TALIAS, SET_APRSFREQ, SET_APRSPATH, -1 },
 	{ SET_THEME, SET_BRIGHT, SET_LIGHT, SET_DIM, SET_HOURS, SET_TZ, SET_BOOTSND, SET_ENDBEEP, SET_FLIP, -1 },
 	{ SET_AUTOLOCK, SET_PIN, SET_APO, SET_SLEEP, SET_SAVER, SET_WDOG, SET_LATCH, SET_BTRIM, -1 },
 	{ SET_SCANRES, SET_SCANALL, SET_PRIOW, SET_SCANBOOT, SET_WXALERT, SET_TRACK, SET_SATALARM, SET_WIDERX, SET_TRIM, SET_GPS, SET_TEXTBG, SET_PORT, -1 },

@@ -1154,7 +1154,7 @@ static int idle_extra(uint32_t dt)
 }
 static void pump(uint32_t ms)
 {
-	int want = dec_mask | (rf.hz == 144390000 ? DEC_APRS : 0) | 0;	// (DEC_TEXT: background texts from the normal audio, tried in 0.9.15, off again)
+	int want = dec_mask | (rf.hz == aprs_hz() ? DEC_APRS : 0) | 0;	// (DEC_TEXT: background texts from the normal audio, tried in 0.9.15, off again)
 	if (want & DEC_TEXT) {			// texts in the background: replies and our messages go out from here
 		static int hushed; int h = wxtext_hush(); if (h != hushed) { hushed = h; rf_mute(h); }
 		if (wxtext_poll(ms, rf.open && !h)) { text_send_now(); return; }
@@ -1213,8 +1213,8 @@ const char *radio_beacon(void)
 		sms_tx = 2; txing = 1; rv.tx = 1; changed = 1;
 		return "Position sent over DMR";
 	}
-	if (rf.open && rf.hz == 144390000) return "Channel busy";
-	if (!rf_tx_on(144390000, 1, power, 0, 0)) return tx_policy() == 1 ? "Listen-only install" : "Radio chip not locked";
+	if (rf.open && rf.hz == aprs_hz()) return "Channel busy";
+	if (!rf_tx_on(aprs_hz(), 1, power, 0, 0)) return tx_policy() == 1 ? "Listen-only install" : "Radio chip not locked";
 	delay_ms(150);
 	aprs_beacon(saved.call, saved.ssid, gps.lat_e5, gps.lon_e5, "WaveX DM-32");
 	delay_ms(30);
@@ -1254,10 +1254,10 @@ static void roam_tick(uint32_t ms)
 	tune(); changed = 1;
 }
 
-int radio_aprs_raw(const uint8_t *f, int n)	// a KISS frame from the PC, sent on 144.390 FM
+int radio_aprs_raw(const uint8_t *f, int n)	// a KISS frame from the PC, sent on the APRS frequency
 {
-	if (txing || digital_now() || (rf.open && rf.hz == 144390000)) return 0;
-	if (!rf_tx_on(144390000, 1, power, 0, 0)) return 0;
+	if (txing || digital_now() || (rf.open && rf.hz == aprs_hz())) return 0;
+	if (!rf_tx_on(aprs_hz(), 1, power, 0, 0)) return 0;
 	delay_ms(150);
 	int ok = aprs_send_raw(f, n);
 	delay_ms(30);

@@ -73,11 +73,12 @@ void *sim_load(const char *path, long *n)
 #endif
 void rf_tune_tone(uint32_t hz, int wide, uint16_t t, uint16_t d) { sim_full_n++; rf_tune(hz, wide, t); }
 static int sim_tx;
+static uint32_t sim_t, sim_step;	// time stands still, except while an FM transmission is on (APRS waits on it, a bit at a time)
 int sim_tx_tone, sim_tx_hz;	// what the transmitter was last keyed with: the CTCSS tone (0.1 Hz; 0 none) and the frequency
-int rf_tx_on(uint32_t hz, int wide, int power, int tone, uint16_t value) { sim_tx_tone = tone == 1 ? value : 0; sim_tx_hz = (int)hz; if ((hz >= 136000000 && hz <= 174000000) || (hz >= 400000000 && hz <= 480000000)) { sim_tx = 1; return 1; } return 0; }
+int rf_tx_on(uint32_t hz, int wide, int power, int tone, uint16_t value) { sim_tx_tone = tone == 1 ? value : 0; sim_tx_hz = (int)hz; if ((hz >= 136000000 && hz <= 174000000) || (hz >= 400000000 && hz <= 480000000)) { sim_tx = 1; sim_step = 70000; return 1; } return 0; }
 int tx_policy(void) { return 0; }
 int tx_policy_ok(uint32_t hz, int digital) { return (hz >= 144000000 && hz <= 148000000) || (hz >= 420000000 && hz <= 450000000) || (!digital && ((hz >= 462550000 && hz <= 462725000) || (hz >= 467550000 && hz <= 467725000))); }
-void rf_tx_off(void) { sim_tx = 0; }
+void rf_tx_off(void) { sim_tx = 0; sim_step = 0; }
 int rf_transmitting(void) { return sim_tx; }
 uint16_t rf_tx_drive(void) { return 0; }
 void c7_init(uint8_t c) {}
@@ -98,7 +99,7 @@ void rf_decode(int on) {}
 void c7_fm_rx(int w) {}
 void c7_play(int on) {}
 int c7_audio_half(int16_t *o) { return 0; }
-uint32_t board_ticks(void) { return 0; }
+uint32_t board_ticks(void) { return sim_step ? (sim_t += sim_step) : 0; }
 int sim_codec; int codec_ready(void) { return sim_codec; }
 const char *codec_status(void) { return "no codec (sim)"; }
 int codec_selftest(void) { return 0; }
