@@ -2,6 +2,7 @@
 # WaveX for the Baofeng DM-32
 #   make            firmware: build/wavex-dm32.bin (raw image for 0x0300C000) and build/wavex-dm32-baofeng.bin
 #   make sim        the PC simulator: build/sim
+#   make web-test   build the web emulator and run tests/web (Node 20+, clang with the wasm32 target)
 TC     ?= $(HOME)/tc/csky-elf/bin/csky-elf-
 CC      = $(TC)gcc
 OBJCOPY = $(TC)objcopy
@@ -35,9 +36,13 @@ build/wavex-dm32-baofeng.bin: build/wavex-dm32.bin
 sim: | build
 	gcc $(EXTRA) -O1 -Wall -Wextra -Wno-unused-parameter -o build/sim sim/sim.c sim/sim_hw.c src/gfx.c src/ui.c src/gps.c src/radio.c src/chans.c src/track.c src/settings.c src/repeaters.c src/aprs.c src/pocsag.c src/sats.c src/sgp4.c src/fmath.c src/mini.c src/analog.c src/wxtext.c src/crypt.c src/t3.c src/boot.c src/iddb.c
 
+web-test: | build
+	sh wasm/build.sh
+	node --test 'tests/web/*.test.mjs'
+
 build:
 	mkdir -p build
 
 clean:
 	rm -rf build
-.PHONY: all sim clean
+.PHONY: all sim web-test clean

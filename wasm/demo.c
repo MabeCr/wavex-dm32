@@ -5,6 +5,7 @@
 #include "../src/ui.h"
 #include "../src/dmr.h"
 #include "../src/p25.h"
+#include "../src/nxdn.h"
 #include "../src/ysf.h"
 #include "../src/aprs.h"
 #include "../src/wxtext.h"
@@ -25,6 +26,8 @@ __attribute__((export_name("demo_wxtext"))) void demo_wxtext(int from, int st)
 __attribute__((export_name("demo_p25"))) void demo_p25(int nac, int tg, unsigned src, int active)
 { p25.nac = (uint16_t)nac; p25.tg = (uint16_t)tg; p25.src = src; p25.group = 1; p25.active = (uint8_t)active; p25.alg = 0x80; p25.es_ok = 0;
   if (active) { p25.lc_ok++; p25.ldus += 9; p25.frames += 18; p25.voice += 81; } }
+__attribute__((export_name("demo_nxdn"))) void demo_nxdn(int ran, int tg, unsigned src, int active)
+{ nxdn.ran = (uint8_t)ran; nxdn.dst = (uint16_t)tg; nxdn.src = (uint16_t)src; nxdn.group = 1; nxdn.active = (uint8_t)active; nxdn.ids = (uint32_t)active; }
 __attribute__((export_name("demo_p25site"))) void demo_p25site(int sysid, int site) { p25t.seen = 1; p25t.sysid = (uint16_t)sysid; p25t.site = (uint8_t)site; p25t.rfss = 1; p25t.wacn = 0xBEE00; }
 __attribute__((export_name("demo_aprs"))) void demo_aprs(int lat, int lon, int h, int m)
 { if (nstations >= NSTATIONS) return; station_t *s = &stations[nstations++]; memset(s, 0, sizeof *s);
