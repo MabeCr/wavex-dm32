@@ -1,0 +1,102 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# CI: the real firmware build with the C-SKY compiler, its size against the flash and RAM the linker script gives
+# it, and the host and web tests. The compiler comes from the same csky-elf GCC 14 image the RadioFoundry builds use
+# (RadioFoundry's tools/docker/csky-toolchain), so no job builds a compiler from source.
+#
+# The image: the repository variable CSKY_IMAGE (default below). A private ghcr.io package needs this repository under
+# the package's "Manage Actions access" (read), or a read-only token in the secret CSKY_REGISTRY_TOKEN.
+name: CI
+
+on:
+  push:
+    branches: [main, "claude/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  firmware:
+    name: firmware (C-SKY)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      IMAGE: ${{ vars.CSKY_IMAGE || 'ghcr.io/mabecr/rfoundry-csky-gcc14:20261011b' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pull the compiler image
+        env:
+          USER: ${{ vars.CSKY_REGISTRY_USER || github.actor }}
+          TOKEN: ${{ secrets.CSKY_REGISTRY_TOKEN || github.token }}
+        run: |
+          set -eu
+          echo "$TOKEN" | docker login ghcr.io -u "$USER" --password-stdin
+          docker pull -q "$IMAGE" || { echo "::error::cannot pull $IMAGE: set the variable CSKY_IMAGE, and give this repository read access to the package (or set the secret CSKY_REGISTRY_TOKEN)"; exit 1; }
+          docker logout ghcr.io
+
+      - name: Build
+        run: |
+          set -eu
+          docker run --rm -v "$PWD:/w" -w /w -e HOME=/tmp --user "$(id -u):$(id -g)" "$IMAGE" \
+            sh -c 'csky-elf-gcc --version | head -1 && make TC=csky-elf- 2>&1 | tee build.log'
+
+      - name: Size against the linker script
+        run: |
+          set -eu
+          flash=$(sed -n 's/.*FLASH.*LENGTH *= *\(0x[0-9A-Fa-f]*\).*/\1/p' src/link.ld); flash=$((flash))
+          ram=$(sed -n 's/.*RAM.*LENGTH *= *\(0x[0-9A-Fa-f]*\).*/\1/p' src/link.ld); ram=$((ram))
+          img=$(stat -c %s build/wavex-dm32.bin)
+          sz=$(docker run --rm -v "$PWD:/w" -w /w "$IMAGE" csky-elf-size build/wavex-dm32.elf | tail -1)
+          data=$(echo "$sz" | awk '{print $2}'); bss=$(echo "$sz" | awk '{print $3}')
+          {
+            echo "### Firmware size"
+            echo
+            echo "| | used | of | free |"
+            echo "|---|---|---|---|"
+            echo "| flash (image) | $img | $flash | $((flash - img)) |"
+            echo "| RAM (data + bss, before stack) | $((data + bss)) | $ram | $((ram - data - bss)) |"
+            echo
+            echo '```'; echo "$sz"; echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$img" -le "$flash" ] || { echo "::error::the image is larger than the flash region"; exit 1; }
+          [ $((data + bss)) -le "$ram" ] || { echo "::error::data and bss are larger than RAM"; exit 1; }
+
+      - name: Warnings
+        run: |
+          n=$(grep -c "warning:" build.log || true)
+          echo "compiler warnings: $n" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$n" = 0 ] || { grep "warning:" build.log | head -30; exit 1; }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: firmware
+          path: |
+            build/wavex-dm32.bin
+            build/wavex-dm32-baofeng.bin
+            build/wavex-dm32.map
+            build.log
+          if-no-files-found: ignore
+
+  tests:
+    name: simulator and web tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends clang lld
+      - name: make test
+        run: make test
