@@ -80,3 +80,14 @@ uint16_t heard_scope_now(void);
 __attribute__((export_name("heard_n"))) int web_heard_n(void) { heard_t h[HEARD_MAX]; return heard_get(heard_scope_now(), h, HEARD_MAX); }
 __attribute__((export_name("heard_src"))) unsigned web_heard_src(int i) { heard_t h[HEARD_MAX]; return heard_get(heard_scope_now(), h, HEARD_MAX) > i ? h[i].src : 0; }
 __attribute__((export_name("heard_dst"))) unsigned web_heard_dst(int i) { heard_t h[HEARD_MAX]; return heard_get(heard_scope_now(), h, HEARD_MAX) > i ? h[i].dst : 0; }
+// satellites, for the tests
+#include "../src/sats.h"
+#include "../src/satclk.h"
+#include "../src/satloc.h"
+__attribute__((export_name("sat_time"))) void web_sat_time(int y, int mo, int d, int h, int mi, int s) { satclk_set(y, mo, d, h, mi, s); }	// a typed time
+__attribute__((export_name("sat_place"))) void web_sat_place(int la, int lo) { satloc_set_typed(la, lo); sats_reset(); }	// a typed place, 1e-5 degrees
+__attribute__((export_name("sat_src"))) int web_sat_src(void) { double j, a, b; return satclk_jd(&j) | satloc_get(&a, &b) << 4; }	// clock source | place source << 4
+__attribute__((export_name("sat_jd"))) double web_sat_jd(void) { double j = 0; satclk_jd(&j); return j; }
+__attribute__((export_name("sat_n"))) int web_sat_n(void) { return nsats; }
+// field: 0 rise (Julian date), 1 set, 2 peak elevation, 3 state of the first pass
+__attribute__((export_name("sat_pass"))) double web_sat_pass(int i, int k, int f) { const pass_t *p = &plist[i][k]; return f == 0 ? p->rise_jd : f == 1 ? p->set_jd : f == 2 ? p->max_el : plist[i][0].state; }

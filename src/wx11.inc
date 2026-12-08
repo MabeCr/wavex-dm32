@@ -461,13 +461,13 @@ static double pa_said[MAXSATS];
 static void pass_alarm_tick(uint32_t ms)
 {
 	static uint32_t t;
-	if (!settings[SET_SATALARM].v || !gps.have_time || !have_pos() || (t += ms) < 200) return;
+	if (!settings[SET_SATALARM].v || !sat_ready() || (t += ms) < 200) return;
 	t = 0;
 	if (!(screen == S_APP && app_id == A_SAT)) sats_step(jd_now(), obs_lat(), obs_lon(), 1);
 	double now = jd_now(), lead = (settings[SET_SATALARM].v == 1 ? 5.0 : 10.0) / 1440.0;
 	for (int i = 0; i < NSATS; i++) {
-		double r = passes[i].rise_jd;
-		if (r > now && r - now <= lead && pa_said[i] != r && passes[i].max_el >= 10.0) {
+		double r = plist[i][0].rise_jd;
+		if (r > now && r - now <= lead && pa_said[i] != r && plist[i][0].max_el >= 10.0) {
 			pa_said[i] = r;
 			char t2[32], *p = put_s(t2, satdefs[i].name); p = put_s(p, " pass in "); put_u(p, (uint32_t)((r - now) * 1440.0 + 0.5), 1, ' '); p = t2 + strlen(t2); put_s(p, " min");
 			backlight(1); toast(t2); beep_tone(880, 120); beep_tone(0, 60); beep_tone(1175, 160); beep_done();

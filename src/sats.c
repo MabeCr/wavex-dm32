@@ -27,7 +27,6 @@ static const satdef_t builtin[NBUILT] = {
 };
 satdef_t satdefs[MAXSATS];
 sat_t sats[MAXSATS];
-pass_t passes[MAXSATS];
 int nsats;
 static int web;
 int sats_from_web(void) { return web; }
@@ -51,41 +50,32 @@ void sats_init(void)
 			d->up = (uint32_t)(r[160] | r[161] << 8 | r[162] << 16) | (uint32_t)r[163] << 24;
 			d->tone = (uint16_t)(r[164] | r[165] << 8);
 			if (l1[0] != '1' || l2[0] != '2' || !sgp4_init(&sats[nsats], l1, l2)) continue;
-			passes[nsats].state = 0; nsats++;
+			nsats++;
 		}
 		web = nsats > 0;
 	}
-	if (!nsats) for (int i = 0; i < NBUILT; i++) { satdefs[i] = builtin[i]; sgp4_init(&sats[i], builtin[i].l1, builtin[i].l2); passes[i].state = 0; nsats++; }
+	if (!nsats) for (int i = 0; i < NBUILT; i++) { satdefs[i] = builtin[i]; sgp4_init(&sats[i], builtin[i].l1, builtin[i].l2); nsats++; }
+	sats_reset();
 }
 
-// Next pass search, a little at a time: one-minute steps forward from now (up to a day), then the rise, peak and set
-// found to the minute. state 0 = start, 1 = searching, 2 = found, 3 = none in a day
+// Next passes, a little at a time (satpass.c): each satellite keeps SAT_NP of them, the one being looked at (sats_focus) first.
+pass_t plist[MAXSATS][SAT_NP];
+static psearch_t ps[MAXSATS];
+static int focus = -1;
+void sats_focus(int i) { focus = i; }
 void sats_step(double jd_now, double lat, double lon, int budget)
 {
 	static int cur;
-	static double t;
-	static int above;
-	static double best_el;
-	if (cur >= NSATS) cur = 0;
 	while (budget-- > 0) {
-		pass_t *p = &passes[cur];
-		if (p->state == 2 && p->set_jd > jd_now) { cur = (cur + 1) % NSATS; continue; }
-		if (p->state != 1) { p->state = 1; t = jd_now; above = 0; best_el = -90; p->rise_jd = 0; }
-		look_t L;
-		look(&sats[cur], t, lat, lon, 0.05, &L);
-		if (L.el > 0) {
-			if (!above) { above = 1; p->rise_jd = t; best_el = -90; }
-			if (L.el > best_el) { best_el = L.el; p->max_el = L.el; p->max_jd = t; }
-		} else if (above) {
-			p->set_jd = t; p->state = 2; above = 0;
-			cur = (cur + 1) % NSATS;
-			continue;
-		}
-		t += 2.0 / 1440.0;		// 2-minute steps: every pass is longer
-		if (t > jd_now + 1.0) { p->state = 3; cur = (cur + 1) % NSATS; }
+		int i = focus >= 0 && focus < NSATS ? focus : -1;
+		for (int k = 0; i < 0 && k < NSATS; k++) { int c = (cur + k) % NSATS; if (!psearch_idle(&ps[c])) { i = c; cur = c; break; } }
+		if (i < 0) return;
+		psearch_step(&ps[i], &sats[i], lat, lon, jd_now, plist[i]);
+		if (psearch_idle(&ps[i]) && i == cur) cur = (cur + 1) % NSATS;	// done: the next satellite
+		if (focus >= 0 && psearch_idle(&ps[focus])) focus = -1;
 	}
 }
-void sats_reset(void) { for (int i = 0; i < NSATS; i++) passes[i].state = 0; }
+void sats_reset(void) { memset(plist, 0, sizeof plist); for (int i = 0; i < MAXSATS; i++) psearch_reset(&ps[i]); }
 
 uint32_t doppler(uint32_t hz, double rate_kms, int uplink)	// what to tune: down = f(1 - v/c), up = f(1 + v/c)
 {

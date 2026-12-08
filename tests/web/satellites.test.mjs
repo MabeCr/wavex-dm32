@@ -1,0 +1,109 @@
+// The satellite app: the clock and the place (GPS, else typed), the next passes, and the Track / Sky / Passes pages.
+// (The orbit and pass maths are checked on the host by tests/sat_test.c, against a brute-force search.)
+// Pixels are compared with sat_golden.json; UPDATE=1 node --test tests/web/satellites.test.mjs rewrites it after an
+// intended change, and the PNGs land in build/web-test/.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { radio, region, png } from './harness.mjs';
+
+const SAT = 200 + 8;			// the app number of Satellites (ui.c: A_SAT)
+const goldenPath = new URL('./sat_golden.json', import.meta.url);
+const golden = fs.existsSync(goldenPath) ? JSON.parse(fs.readFileSync(goldenPath, 'utf8')) : {};
+const out = new URL('../../build/web-test/', import.meta.url);
+fs.mkdirSync(out, { recursive: true });
+function look(r, name, y0 = 50, y1 = 270) {
+	const h = region(r.fb(), y0, y1);
+	fs.writeFileSync(new URL(`sat_${name.replaceAll(' ', '_')}.png`, out), png(r.fb()));
+	if (process.env.UPDATE) { golden[name] = h; fs.writeFileSync(goldenPath, JSON.stringify(golden, null, 1) + '\n'); return h; }
+	assert.equal(h, golden[name], `the screen changed (${name}); see build/web-test/ (UPDATE=1 if intended)`);
+	return h;
+}
+const jd = (y, mo, d, h, mi, s = 0) => {		// Julian date of a UTC time
+	if (mo <= 2) { y--; mo += 12; }
+	const a = Math.floor(y / 100), b = 2 - a + Math.floor(a / 4);
+	return Math.floor(365.25 * (y + 4716)) + Math.floor(30.6001 * (mo + 1)) + d + b - 1524.5 + (h + (mi + s / 60) / 60) / 24;
+};
+// New York, 6 December 2026 at the given UTC time, from the GPS. (Passes of the ISS over it: 16:39, 18:17, 19:53, 21:31 UTC)
+async function sat(h, mi, s = 0) {
+	const r = await radio();
+	r.x.gps_at(2026, 12, 6, h, mi, s); r.tick(1200);
+	r.x.open(SAT); r.tick(40000);
+	return r;
+}
+
+test('before there is a time and a place, the list says so', async () => {
+	const r = await radio();
+	r.x.open(SAT); r.tick(2000);
+	assert.equal(r.x.sat_src(), 0);
+	assert.equal(r.x.sat_pass(0, 0, 3), 0, 'no search started');
+});
+
+test('the next four passes of each satellite are found, soonest first, and agree with the host search', async () => {
+	const r = await sat(16, 30, 15);
+	for (let i = 0; i < 4; i++) assert.ok(r.x.sat_pass(0, i, 0) > 0, `pass ${i} of the ISS found`);
+	assert.equal(r.x.sat_pass(0, 0, 3), 2);
+	const near = (a, b, min) => Math.abs(a - b) * 1440 <= min;
+	assert.ok(near(r.x.sat_pass(0, 0, 0), jd(2026, 12, 6, 16, 39), 3), 'first rise about 16:39 UTC');
+	assert.ok(near(r.x.sat_pass(0, 2, 0), jd(2026, 12, 6, 19, 53), 3), 'third rise about 19:53 UTC');
+	assert.ok(Math.abs(r.x.sat_pass(0, 2, 2) - 78) < 1.5, 'the third pass peaks near 78 degrees');
+	for (let i = 1; i < 4; i++) assert.ok(r.x.sat_pass(0, i, 0) > r.x.sat_pass(0, i - 1, 1), 'in order, none overlapping');
+});
+
+test('a time and a place typed in work without a GPS; the GPS then takes over both', async () => {
+	const r = await radio();
+	r.x.sat_time(2026, 12, 6, 16, 30, 0); r.x.sat_place(4071280, -7400600);
+	assert.equal(r.x.sat_src(), 1 | 2 << 4, 'counted clock, typed place');
+	r.x.open(SAT); r.tick(40000);
+	assert.ok(r.x.sat_pass(0, 0, 0) > 0, 'passes are worked out');
+	const typed = r.x.sat_pass(0, 0, 0);
+	assert.ok(Math.abs(r.x.sat_jd() - jd(2026, 12, 6, 16, 30, 40)) * 86400 < 2, 'and the clock counts on');
+	r.x.gps_at(2026, 12, 6, 16, 35, 0); r.tick(1200);
+	assert.equal(r.x.sat_src(), 2 | 1 << 4, 'the GPS: clock and place');
+	assert.ok(Math.abs(r.x.sat_jd() - jd(2026, 12, 6, 16, 35, 1)) * 86400 < 3, 'and the clock is the GPS one now');
+	assert.ok(typed > 0);
+});
+
+test('the clock keeps counting between GPS times, and the GPS puts it right', async () => {
+	const r = await radio();
+	r.x.gps_at(2026, 12, 6, 12, 0, 0); r.tick(1200);
+	r.tick(30000);					// no new GPS sentence for half a minute
+	assert.equal(r.x.sat_src() & 15, 1, 'counted');
+	assert.ok(Math.abs(r.x.sat_jd() - jd(2026, 12, 6, 12, 0, 31.2)) * 86400 < 2, 'about 31 s on');
+	r.x.gps_at(2026, 12, 6, 12, 5, 0); r.tick(100);
+	assert.equal(r.x.sat_src() & 15, 2);
+	assert.ok(Math.abs(r.x.sat_jd() - jd(2026, 12, 6, 12, 5, 0.1)) * 86400 < 1, 'put right by the GPS');
+});
+
+test('the pages: Track, Sky and Passes, by Up / Down and by 1 2 3', async () => {
+	const r = await sat(19, 56);
+	r.keys('OK');
+	const dots = () => region(r.fb(), 254, 264);		// which of the three page dots is lit
+	const pages = [];
+	pages.push(look(r, 'track page')); const d0 = dots();
+	r.keys('DOWN'); r.tick(500); pages.push(look(r, 'sky page up now')); const d1 = dots();
+	r.keys('DOWN'); r.tick(500); pages.push(look(r, 'passes page')); const d2 = dots();
+	assert.equal(new Set(pages).size, 3, 'three different pages');
+	assert.equal(new Set([d0, d1, d2]).size, 3, 'with a dot for each');
+	r.keys('DOWN'); r.tick(500); assert.equal(dots(), d0, 'Down from the last wraps to the first');
+	r.keys('UP'); r.tick(500); assert.equal(dots(), d2, 'Up goes back, round the other way');
+	r.keys('2'); r.tick(500); assert.equal(dots(), d1, '2 is the sky');
+	r.keys('3'); r.tick(500); assert.equal(dots(), d2, '3 is the passes');
+	r.keys('1'); r.tick(500); assert.equal(dots(), d0, '1 is the track');
+	r.keys('2'); r.tick(500);
+	assert.notEqual(region(r.fb(), 54, 250), pages[1], 'the sky has moved on from when it was first looked at');
+});
+
+test('the sky plot follows the satellite while it is up', async () => {
+	const r = await sat(19, 56);
+	r.keys('OK', 'DOWN'); r.tick(500);
+	const a = region(r.fb(), 50, 270);
+	r.tick(60000);
+	assert.notEqual(region(r.fb(), 50, 270), a, 'a minute later the dot has moved');
+});
+
+test('a pass that is not up yet: the plot shows its path and the rise', async () => {
+	const r = await sat(16, 30, 15);
+	r.keys('OK', 'DOWN'); r.tick(500);
+	look(r, 'sky page waiting');
+});
